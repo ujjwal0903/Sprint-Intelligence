@@ -1,0 +1,23 @@
+{
+  "teams": [
+    {
+      "name": "Platform Team",
+      "project_key": "SIL",
+      "board_type": "scrum",
+      "completed_statuses": [
+        "Done",
+        "Closed",
+        "Resolved"
+      ]
+    },
+    {
+      "name": "Engineering Team",
+      "project_key": "PLAT",
+      "board_type": "scrum",
+      "completed_statuses": [
+        "Done",
+        "Closed"
+      ]
+    }
+  ]
+}

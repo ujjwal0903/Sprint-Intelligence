@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sprint intelligence report &mdash; Nova Sprint 10</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2738;
+      --muted: #647087;
+      --line: #e3e8f0;
+      --paper: #ffffff;
+      --canvas: #f3f5f9;
+      --navy: #17243b;
+      --blue: #4b72c2;
+      --teal: #2d8a70;
+      --amber: #b97820;
+      --red: #b84646;
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .masthead {
+      padding: 34px max(24px, calc((100% - 1180px) / 2));
+      background: var(--navy);
+      color: #fff;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: #aebbd1;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -.03em; }
+    .scope { margin: 8px 0 0; color: #d3dbea; }
+    main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 48px; }
+    section { margin-top: 28px; }
+
+    .section-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.015em; }
+    .section-note { margin: 0; color: var(--muted); font-size: 13px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card, .panel {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      box-shadow: 0 2px 8px rgb(23 36 59 / 4%);
+    }
+
+    .kpi-card { min-height: 112px; padding: 18px 20px; }
+    .kpi-label { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
+    .kpi-value { margin: 8px 0 0; font-size: 27px; font-weight: 700; letter-spacing: -.03em; }
+    .content-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .panel { padding: 20px; }
+
+    .distribution-list { display: grid; gap: 15px; }
+    .distribution-row { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr 44px; gap: 12px; align-items: center; }
+    .distribution-name { overflow-wrap: anywhere; font-size: 13px; }
+    .bar-track { height: 9px; overflow: hidden; border-radius: 99px; background: #edf0f5; }
+    .bar-fill { display: block; height: 100%; border-radius: inherit; }
+    .distribution-count { color: var(--muted); font-size: 13px; text-align: right; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+    td { font-size: 13px; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .numeric { text-align: right; white-space: nowrap; }
+
+    .issue-list, .warning-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .issue-item, .warning-item {
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+    }
+    .issue-topline { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+    .issue-key { color: var(--blue); font-weight: 700; }
+    .issue-summary { font-weight: 600; }
+    .issue-meta { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+    .warning-panel { border-left: 4px solid var(--amber); }
+    .warning-item { color: #694710; background: #fffaf0; overflow-wrap: anywhere; }
+    .empty-state { margin: 0; color: var(--muted); font-size: 13px; }
+    footer { padding-top: 24px; color: var(--muted); font-size: 12px; text-align: center; }
+
+    @media (max-width: 760px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .content-grid { grid-template-columns: 1fr; }
+      .masthead { padding-top: 26px; padding-bottom: 26px; }
+    }
+
+    @media (max-width: 480px) {
+      main { padding-right: 16px; padding-left: 16px; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; gap: 9px; }
+      .kpi-card { min-height: 98px; padding: 13px; }
+      .kpi-value { font-size: 22px; }
+      .distribution-row { grid-template-columns: minmax(80px, 1fr) 1.4fr 34px; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <p class="eyebrow">Sprint intelligence</p>
+    <h1>Nova Sprint 10</h1>
+    <p class="scope">
+Project: NOVA    </p>
+  </header>
+
+  <main>
+    <section aria-label="Sprint key performance indicators">
+      <div class="kpi-grid">
+        <article class="card kpi-card">
+          <p class="kpi-label">Issues</p>
+          <p class="kpi-value">4</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label">Completed</p>
+          <p class="kpi-value">2 of 4</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label">Completion</p>
+          <p class="kpi-value">50%</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label">Story points</p>
+          <p class="kpi-value">19</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label">Completed points</p>
+          <p class="kpi-value">11</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label">Carryover</p>
+          <p class="kpi-value">1</p>
+        </article>
+      </div>
+    </section>
+
+    <div class="content-grid">
+      <section aria-labelledby="status-heading">
+        <div class="section-heading">
+          <h2 id="status-heading">Status distribution</h2>
+          <p class="section-note">4 issues</p>
+        </div>
+        <div class="panel distribution-list">
+            <div class="distribution-row">
+              <span class="distribution-name">Done</span>
+              <span class="bar-track" role="img" aria-label="50.0 percent">
+                <span class="bar-fill" style="width: 50.0%; background: #2d8a70;"></span>
+              </span>
+              <span class="distribution-count">2</span>
+            </div>
+            <div class="distribution-row">
+              <span class="distribution-name">In Progress</span>
+              <span class="bar-track" role="img" aria-label="25.0 percent">
+                <span class="bar-fill" style="width: 25.0%; background: #4b72c2;"></span>
+              </span>
+              <span class="distribution-count">1</span>
+            </div>
+            <div class="distribution-row">
+              <span class="distribution-name">To Do</span>
+              <span class="bar-track" role="img" aria-label="25.0 percent">
+                <span class="bar-fill" style="width: 25.0%; background: #929bad;"></span>
+              </span>
+              <span class="distribution-count">1</span>
+            </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="team-heading">
+        <div class="section-heading">
+          <h2 id="team-heading">Team breakdown</h2>
+          <p class="section-note">By assignee</p>
+        </div>
+        <div class="panel table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Assignee</th>
+                <th scope="col" class="numeric">Issues</th>
+                <th scope="col" class="numeric">Completed</th>
+                <th scope="col" class="numeric">Points</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>casey.ng</td>
+                <td class="numeric">1</td>
+                <td class="numeric">0 (0.0%)</td>
+                <td class="numeric">5</td>
+              </tr>
+              <tr>
+                <td>devon.kim</td>
+                <td class="numeric">1</td>
+                <td class="numeric">1 (100.0%)</td>
+                <td class="numeric">3</td>
+              </tr>
+              <tr>
+                <td>riley.patel</td>
+                <td class="numeric">1</td>
+                <td class="numeric">1 (100.0%)</td>
+                <td class="numeric">8</td>
+              </tr>
+              <tr>
+                <td>Unassigned</td>
+                <td class="numeric">1</td>
+                <td class="numeric">0 (0.0%)</td>
+                <td class="numeric">3</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="content-grid">
+      <section aria-labelledby="blockers-heading">
+        <div class="section-heading">
+          <h2 id="blockers-heading">Blockers</h2>
+          <p class="section-note">0 blocked</p>
+        </div>
+        <div class="panel">
+          <p class="empty-state">No blocked issues reported.</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="carryover-heading">
+        <div class="section-heading">
+          <h2 id="carryover-heading">Carryover</h2>
+          <p class="section-note">1 carried over</p>
+        </div>
+        <div class="panel">
+          <ul class="issue-list">
+            <li class="issue-item">
+              <div class="issue-topline">
+                <span class="issue-key">NOVA-207</span>
+                <span class="issue-summary">Clarify validation errors for malformed import files</span>
+              </div>
+              <p class="issue-meta">devon.kim &middot; From Nova Sprint 9 &middot; Done</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </div>
+
+    <section aria-labelledby="quality-heading">
+      <div class="section-heading">
+        <h2 id="quality-heading">Data quality</h2>
+        <p class="section-note">2 warnings</p>
+      </div>
+      <div class="panel warning-panel">
+        <ul class="warning-list">
+          <li class="warning-item">No team configuration found for project &#39;NOVA&#39;; using completed status &#39;Done&#39;</li>
+          <li class="warning-item">record 2 (NOVA-209): issue is unassigned</li>
+        </ul>
+      </div>
+    </section>
+    <footer>Generated from the supplied sprint issue data.</footer>
+  </main>
+</body>
+</html>

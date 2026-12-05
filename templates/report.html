@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sprint intelligence report &mdash; {{ sprint_title }}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2738;
+      --muted: #647087;
+      --line: #e3e8f0;
+      --paper: #ffffff;
+      --canvas: #f3f5f9;
+      --navy: #17243b;
+      --blue: #4b72c2;
+      --teal: #2d8a70;
+      --amber: #b97820;
+      --red: #b84646;
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .masthead {
+      padding: 34px max(24px, calc((100% - 1180px) / 2));
+      background: var(--navy);
+      color: #fff;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: #aebbd1;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -.03em; }
+    .scope { margin: 8px 0 0; color: #d3dbea; }
+    main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 48px; }
+    section { margin-top: 28px; }
+
+    .section-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.015em; }
+    .section-note { margin: 0; color: var(--muted); font-size: 13px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card, .panel {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      box-shadow: 0 2px 8px rgb(23 36 59 / 4%);
+    }
+
+    .kpi-card { min-height: 112px; padding: 18px 20px; }
+    .kpi-label { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
+    .kpi-value { margin: 8px 0 0; font-size: 27px; font-weight: 700; letter-spacing: -.03em; }
+    .content-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .panel { padding: 20px; }
+
+    .distribution-list { display: grid; gap: 15px; }
+    .distribution-row { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr 44px; gap: 12px; align-items: center; }
+    .distribution-name { overflow-wrap: anywhere; font-size: 13px; }
+    .bar-track { height: 9px; overflow: hidden; border-radius: 99px; background: #edf0f5; }
+    .bar-fill { display: block; height: 100%; border-radius: inherit; }
+    .distribution-count { color: var(--muted); font-size: 13px; text-align: right; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+    td { font-size: 13px; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .numeric { text-align: right; white-space: nowrap; }
+
+    .issue-list, .warning-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .issue-item, .warning-item {
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+    }
+    .issue-topline { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+    .issue-key { color: var(--blue); font-weight: 700; }
+    .issue-summary { font-weight: 600; }
+    .issue-meta { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+    .warning-panel { border-left: 4px solid var(--amber); }
+    .warning-item { color: #694710; background: #fffaf0; overflow-wrap: anywhere; }
+    .empty-state { margin: 0; color: var(--muted); font-size: 13px; }
+    footer { padding-top: 24px; color: var(--muted); font-size: 12px; text-align: center; }
+
+    @media (max-width: 760px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .content-grid { grid-template-columns: 1fr; }
+      .masthead { padding-top: 26px; padding-bottom: 26px; }
+    }
+
+    @media (max-width: 480px) {
+      main { padding-right: 16px; padding-left: 16px; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; gap: 9px; }
+      .kpi-card { min-height: 98px; padding: 13px; }
+      .kpi-value { font-size: 22px; }
+      .distribution-row { grid-template-columns: minmax(80px, 1fr) 1.4fr 34px; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <p class="eyebrow">Sprint intelligence</p>
+    <h1>{{ sprint_title }}</h1>
+    <p class="scope">
+      {% if project_keys %}Project{{ "s" if project_keys|length != 1 else "" }}: {{ project_keys|join(", ") }}{% else %}Project not specified{% endif %}
+      {% if sprint_names|length > 1 %} &middot; {{ sprint_names|join(", ") }}{% endif %}
+    </p>
+  </header>
+
+  <main>
+    <section aria-label="Sprint key performance indicators">
+      <div class="kpi-grid">
+        {% for kpi in kpis %}
+        <article class="card kpi-card">
+          <p class="kpi-label">{{ kpi.label }}</p>
+          <p class="kpi-value">{{ kpi.value }}</p>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <div class="content-grid">
+      <section aria-labelledby="status-heading">
+        <div class="section-heading">
+          <h2 id="status-heading">Status distribution</h2>
+          <p class="section-note">{{ status_distribution|sum(attribute="count") }} issues</p>
+        </div>
+        <div class="panel distribution-list">
+          {% if status_distribution %}
+            {% for status in status_distribution %}
+            <div class="distribution-row">
+              <span class="distribution-name">{{ status.name }}</span>
+              <span class="bar-track" role="img" aria-label="{{ status.percentage }} percent">
+                <span class="bar-fill" style="width: {{ status.percentage }}%; background: {{ status.color }};"></span>
+              </span>
+              <span class="distribution-count">{{ status.count }}</span>
+            </div>
+            {% endfor %}
+          {% else %}
+            <p class="empty-state">No issues were supplied for this sprint.</p>
+          {% endif %}
+        </div>
+      </section>
+
+      <section aria-labelledby="team-heading">
+        <div class="section-heading">
+          <h2 id="team-heading">Team breakdown</h2>
+          <p class="section-note">By assignee</p>
+        </div>
+        <div class="panel table-wrap">
+          {% if team_rows %}
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Assignee</th>
+                <th scope="col" class="numeric">Issues</th>
+                <th scope="col" class="numeric">Completed</th>
+                <th scope="col" class="numeric">Points</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in team_rows %}
+              <tr>
+                <td>{{ row.assignee }}</td>
+                <td class="numeric">{{ row.issue_count }}</td>
+                <td class="numeric">{{ row.completed_count }} ({{ row.completion_percentage }}%)</td>
+                <td class="numeric">{{ row.story_points|round(2) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+            <p class="empty-state">No team activity to display.</p>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+
+    <div class="content-grid">
+      <section aria-labelledby="blockers-heading">
+        <div class="section-heading">
+          <h2 id="blockers-heading">Blockers</h2>
+          <p class="section-note">{{ blockers|length }} blocked</p>
+        </div>
+        <div class="panel">
+          {% if blockers %}
+          <ul class="issue-list">
+            {% for issue in blockers %}
+            <li class="issue-item">
+              <div class="issue-topline">
+                <span class="issue-key">{{ issue.key }}</span>
+                <span class="issue-summary">{{ issue.summary }}</span>
+              </div>
+              <p class="issue-meta">{{ issue.assignee }} &middot; {{ issue.status }}</p>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="empty-state">No blocked issues reported.</p>
+          {% endif %}
+        </div>
+      </section>
+
+      <section aria-labelledby="carryover-heading">
+        <div class="section-heading">
+          <h2 id="carryover-heading">Carryover</h2>
+          <p class="section-note">{{ carryovers|length }} carried over</p>
+        </div>
+        <div class="panel">
+          {% if carryovers %}
+          <ul class="issue-list">
+            {% for issue in carryovers %}
+            <li class="issue-item">
+              <div class="issue-topline">
+                <span class="issue-key">{{ issue.key }}</span>
+                <span class="issue-summary">{{ issue.summary }}</span>
+              </div>
+              <p class="issue-meta">{{ issue.assignee }} &middot; From {{ issue.source_sprint }} &middot; {{ issue.status }}</p>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="empty-state">No carryover issues reported.</p>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+
+    <section aria-labelledby="quality-heading">
+      <div class="section-heading">
+        <h2 id="quality-heading">Data quality</h2>
+        <p class="section-note">{{ data_quality_warnings|length }} warning{{ "" if data_quality_warnings|length == 1 else "s" }}</p>
+      </div>
+      <div class="panel warning-panel">
+        {% if data_quality_warnings %}
+        <ul class="warning-list">
+          {% for warning in data_quality_warnings %}
+          <li class="warning-item">{{ warning }}</li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty-state">No data-quality warnings.</p>
+        {% endif %}
+      </div>
+    </section>
+    <footer>Generated from the supplied sprint issue data.</footer>
+  </main>
+</body>
+</html>
