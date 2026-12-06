@@ -4,17 +4,22 @@ import math
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from .data_processor import normalize_status
 
-def _story_points(issue: Mapping[str, Any]) -> int | float:
-    """Return a valid estimate, treating missing or malformed values as zero."""
+
+def _story_points(issue: Mapping[str, Any]) -> int | float | None:
+    """Return a valid estimate, or None when an estimate is unavailable."""
     value = issue.get("story_points")
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
     ):
-        return 0
+        return None
+    try:
+        if not math.isfinite(value) or value < 0:
+            return None
+    except OverflowError:
+        return None
     return value
 
 
@@ -36,12 +41,13 @@ def calculate_sprint_metrics(
 ) -> dict[str, int | float]:
     """Calculate metrics for one sprint's normalized issues.
 
-    Missing or invalid story point values do not contribute to point totals.
+    Point totals include only valid estimates, and the result includes coverage
+    counts so those known totals are not mistaken for complete sprint estimates.
     Completion percentage is rounded to two decimal places and is zero for an
     empty issue list.
     """
     completed_status_set = {
-        status.strip().casefold()
+        normalize_status(status)[0].casefold()
         for status in completed_statuses
         if isinstance(status, str) and status.strip()
     }
@@ -54,6 +60,14 @@ def calculate_sprint_metrics(
     ]
     total_issue_count = len(issues)
     completed_issue_count = len(completed_issues)
+    estimated_points = [_story_points(issue) for issue in issues]
+    completed_estimated_points = [
+        _story_points(issue) for issue in completed_issues
+    ]
+    known_points = [points for points in estimated_points if points is not None]
+    known_completed_points = [
+        points for points in completed_estimated_points if points is not None
+    ]
 
     return {
         "total_issue_count": total_issue_count,
@@ -63,9 +77,13 @@ def calculate_sprint_metrics(
             if total_issue_count
             else 0.0
         ),
-        "total_story_points": sum(_story_points(issue) for issue in issues),
-        "completed_story_points": sum(
-            _story_points(issue) for issue in completed_issues
+        "total_story_points": sum(known_points),
+        "completed_story_points": sum(known_completed_points),
+        "issues_with_story_points": len(known_points),
+        "issues_missing_story_points": total_issue_count - len(known_points),
+        "completed_issues_with_story_points": len(known_completed_points),
+        "completed_issues_missing_story_points": (
+            completed_issue_count - len(known_completed_points)
         ),
         "carryover_count": sum(_is_carryover(issue) for issue in issues),
         "blocked_issue_count": sum(

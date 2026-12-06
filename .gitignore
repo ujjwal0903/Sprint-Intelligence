@@ -4,3 +4,7 @@ __pycache__/
 .env
 # output/
 *.pyc
+config/teams.json
+build/
+dist/
+*.egg-info/

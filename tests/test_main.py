@@ -105,6 +105,135 @@ def test_mcp_export_uses_same_metrics_and_report_pipeline(tmp_path):
     assert output.exists()
 
 
+def test_missing_sprint_identity_is_warned_and_excluded_from_metrics(tmp_path):
+    config = write_config(tmp_path / "teams.json", project_key="SIL")
+    issue_file = tmp_path / "mcp-issues.json"
+    invalid_identity = make_issue("SIL-2", project_key="SIL")
+    invalid_identity["sprint_id"] = None
+    issue_file.write_text(
+        json.dumps(
+            [
+                make_issue("SIL-1", project_key="SIL"),
+                invalid_identity,
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_report(
+        source="jira",
+        project="SIL",
+        sprint="Orbit Sprint 16",
+        config_path=config,
+        jira_data=issue_file,
+        output_path=tmp_path / "report.html",
+    )
+
+    assert result.issue_count == 1
+    assert any(
+        "SIL-2" in warning and "excluded from sprint metrics" in warning
+        for warning in result.warnings
+    )
+
+
+def test_empty_mcp_export_can_generate_report_for_explicit_project_and_sprint(
+    tmp_path,
+):
+    config = write_config(tmp_path / "teams.json", project_key="SIL")
+    issue_file = tmp_path / "empty.json"
+    issue_file.write_text("[]", encoding="utf-8")
+
+    result = run_report(
+        source="jira",
+        project="SIL",
+        sprint="Sprint 99",
+        config_path=config,
+        jira_data=issue_file,
+        output_path=tmp_path / "report.html",
+    )
+
+    assert result.sprint_name == "Sprint 99"
+    assert result.issue_count == 0
+    assert any("No valid issues" in warning for warning in result.warnings)
+
+
+def test_conflicting_names_for_same_sprint_id_are_rejected(tmp_path):
+    config = write_config(tmp_path / "teams.json", project_key="SIL")
+    issue_file = tmp_path / "mcp-issues.json"
+    issue_file.write_text(
+        json.dumps(
+            [
+                make_issue("SIL-1", project_key="SIL", sprint_name="Sprint A"),
+                make_issue("SIL-2", project_key="SIL", sprint_name="Sprint B"),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="conflicting names"):
+        run_report(
+            source="jira",
+            project="SIL",
+            sprint="1403",
+            config_path=config,
+            jira_data=issue_file,
+            output_path=tmp_path / "report.html",
+        )
+
+
+def test_unconfigured_project_fails_instead_of_using_default_statuses(tmp_path):
+    config = write_config(tmp_path / "teams.json", project_key="OTHER")
+
+    with pytest.raises(ValueError, match="No team configuration found"):
+        run_report(
+            source="sample",
+            project="ORB",
+            sprint="1403",
+            config_path=config,
+            output_path=tmp_path / "report.html",
+        )
+
+
+def test_invalid_mcp_json_returns_concise_cli_error(tmp_path, capsys):
+    config = write_config(tmp_path / "teams.json", project_key="SIL")
+    issue_file = tmp_path / "invalid.json"
+    issue_file.write_text("{", encoding="utf-8")
+
+    result = main(
+        [
+            "--source",
+            "jira",
+            "--project",
+            "SIL",
+            "--sprint",
+            "123",
+            "--config",
+            str(config),
+            "--jira-data",
+            str(issue_file),
+            "--output",
+            str(tmp_path / "report.html"),
+        ]
+    )
+
+    assert result == 2
+    assert "Invalid JSON in Jira MCP issue export" in capsys.readouterr().err
+
+
+def test_sample_projects_are_present_in_example_configuration(tmp_path):
+    output = tmp_path / "report.html"
+    result = run_report(
+        source="sample",
+        project="NOVA",
+        sprint="803",
+        output_path=output,
+    )
+
+    assert result.project_key == "NOVA"
+    assert result.issue_count == 4
+    assert output.exists()
+
+
 def test_requires_project_and_sprint_when_input_is_ambiguous(tmp_path):
     config = write_config(tmp_path / "teams.json")
     with pytest.raises(ValueError, match="Specify --project"):

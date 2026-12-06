@@ -77,8 +77,16 @@
     .kpi-card { min-height: 112px; padding: 18px 20px; }
     .kpi-label { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
     .kpi-value { margin: 8px 0 0; font-size: 27px; font-weight: 700; letter-spacing: -.03em; }
+    .kpi-note { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
     .content-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .panel { padding: 20px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .summary-item h3 { margin: 0 0 6px; font-size: 14px; }
+    .summary-item p, .summary-item ul { margin: 0; color: var(--muted); font-size: 13px; }
+    .summary-item ul { padding-left: 18px; }
+    .summary-item li + li { margin-top: 5px; }
+    .metadata { margin: 7px 0 0; color: #d3dbea; font-size: 12px; }
+    .kpi-note-panel { margin-top: 12px; padding: 10px 14px; color: var(--muted); font-size: 12px; }
 
     .distribution-list { display: grid; gap: 15px; }
     .distribution-row { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr 44px; gap: 12px; align-items: center; }
@@ -114,6 +122,7 @@
     @media (max-width: 760px) {
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .content-grid { grid-template-columns: 1fr; }
+      .summary-grid { grid-template-columns: 1fr; }
       .masthead { padding-top: 26px; padding-bottom: 26px; }
     }
 
@@ -134,9 +143,35 @@
       {% if project_keys %}Project{{ "s" if project_keys|length != 1 else "" }}: {{ project_keys|join(", ") }}{% else %}Project not specified{% endif %}
       {% if sprint_names|length > 1 %} &middot; {{ sprint_names|join(", ") }}{% endif %}
     </p>
+    {% if metadata %}
+    <p class="metadata">{% for item in metadata %}{% if not loop.first %}&middot; {% endif %}{{ item }}{% endfor %}</p>
+    {% endif %}
   </header>
 
   <main>
+    {% if executive_sections %}
+    <section aria-labelledby="summary-heading">
+      <div class="section-heading">
+        <h2 id="summary-heading">Executive summary</h2>
+        <p class="section-note">Based only on supplied sprint data</p>
+      </div>
+      <div class="panel summary-grid">
+        {% for section in executive_sections %}
+        <article class="summary-item">
+          <h3>{{ section.title }}</h3>
+          {% if section["items"]|length == 1 %}
+          <p>{{ section["items"][0] }}</p>
+          {% else %}
+          <ul>
+            {% for item in section["items"] %}<li>{{ item }}</li>{% endfor %}
+          </ul>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
     <section aria-label="Sprint key performance indicators">
       <div class="kpi-grid">
         {% for kpi in kpis %}
@@ -146,6 +181,7 @@
         </article>
         {% endfor %}
       </div>
+      <p class="card kpi-note-panel">{{ point_coverage }}. Story-point totals include only valid estimates.</p>
     </section>
 
     <div class="content-grid">
@@ -173,8 +209,8 @@
 
       <section aria-labelledby="team-heading">
         <div class="section-heading">
-          <h2 id="team-heading">Team breakdown</h2>
-          <p class="section-note">By assignee</p>
+          <h2 id="team-heading">Assignee workload</h2>
+          <p class="section-note">Issues grouped by Jira assignee; not team membership</p>
         </div>
         <div class="panel table-wrap">
           {% if team_rows %}
@@ -184,7 +220,8 @@
                 <th scope="col">Assignee</th>
                 <th scope="col" class="numeric">Issues</th>
                 <th scope="col" class="numeric">Completed</th>
-                <th scope="col" class="numeric">Points</th>
+                <th scope="col" class="numeric">Known points</th>
+                <th scope="col" class="numeric">Estimates</th>
               </tr>
             </thead>
             <tbody>
@@ -193,13 +230,14 @@
                 <td>{{ row.assignee }}</td>
                 <td class="numeric">{{ row.issue_count }}</td>
                 <td class="numeric">{{ row.completed_count }} ({{ row.completion_percentage }}%)</td>
-                <td class="numeric">{{ row.story_points|round(2) }}</td>
+                <td class="numeric">{% if row.points_issue_count %}{{ row.story_points|round(2) }}{% else %}Unavailable{% endif %}</td>
+                <td class="numeric">{{ row.points_issue_count }} of {{ row.issue_count }}</td>
               </tr>
               {% endfor %}
             </tbody>
           </table>
           {% else %}
-            <p class="empty-state">No team activity to display.</p>
+            <p class="empty-state">No assignee activity to display.</p>
           {% endif %}
         </div>
       </section>
@@ -272,7 +310,7 @@
         {% endif %}
       </div>
     </section>
-    <footer>Generated from the supplied sprint issue data.</footer>
+    <footer>Numerical metrics were calculated in Python from the supplied issue data.</footer>
   </main>
 </body>
 </html>

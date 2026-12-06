@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sprint-intelligence"
+version = "0.1.0"
+description = "Read-only Jira sprint analytics and HTML reporting"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Jinja2>=3.1,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+]
+
+[project.scripts]
+sprint-intelligence = "sprint_agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.data-files]
+"share/sprint-intelligence/config" = ["config/teams.example.json"]
+"share/sprint-intelligence/data/sample" = ["data/sample/issues.json"]
+"share/sprint-intelligence/templates" = ["templates/report.html"]

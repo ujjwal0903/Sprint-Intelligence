@@ -39,7 +39,7 @@ def test_summary_uses_supplied_metrics_issues_and_warnings_only():
         "SIL-12: Persist export settings",
     ]
     assert "3 issue(s) are not marked complete." in summary["potential_risks"]
-    assert "1 blocked issue(s) remain recorded." in summary["potential_risks"]
+    assert "1 blocked issue(s) are indicated by the supplied data." in summary["potential_risks"]
     assert any("unassigned" in action for action in summary["recommended_follow_up_actions"])
     assert summary["data_quality_warnings"] == warnings
     json.dumps(summary, allow_nan=False)

@@ -7,8 +7,9 @@ target: github-copilot
 Follow `.github/copilot-instructions.md`.
 
 1. Identify the configured project and requested sprint from the user request or project configuration. Ask for clarification when either is ambiguous; never guess.
-2. Use only Atlassian MCP read/search tools actually exposed in the active VS Code session. Respect the user's Jira permissions, scope searches to the requested project and sprint, and paginate when supported. If no suitable read tool is available, stop and explain. Never call tools that create, edit, transition, comment on, or delete Jira issues.
-3. Pass retrieved issue data through `src/sprint_agent/data_processor.py`. Preserve and report its data-quality warnings; do not silently discard invalid records.
-4. Calculate metrics with `src/sprint_agent/metrics.py`. Do not estimate missing values or calculate numerical metrics with the LLM.
-5. Generate the report with `src/sprint_agent/report_generator.py`, using `output/sprint-report.html` unless the user specifies another path.
-6. Summarize the report location, key metrics, blockers, carryover, and data-quality warnings. State clearly when requested historical data is unavailable.
+2. Use only Atlassian MCP read/search tools exposed in the active session. Respect Jira permissions, scope to the requested project/sprint, paginate to completion, and state if retrieval is incomplete. Never use write, transition, or comment operations.
+3. Map results to the canonical issue JSON contract in `README.md`. The Python Jira adapter reads this export; it does not connect to Jira or call MCP.
+4. Require valid, unambiguous sprint identity for every metric record. Preserve processing warnings and explain excluded records.
+5. Run the existing CLI with the complete canonical export, for example `python main.py --source jira --jira-data <export.json> --project <KEY> --sprint <ID> --config <teams.json>`. Do not retain or commit a personal Jira export unnecessarily.
+6. Python calculates metrics and generates the self-contained HTML. Do not invent missing point estimates, history, causes, or trends; distinguish unavailable data from zero.
+7. Summarize report location, progress, blockers, carryover, assignee workload, and data-quality warnings. State historical-data limitations explicitly.

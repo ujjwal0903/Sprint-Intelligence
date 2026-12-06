@@ -1,8 +1,8 @@
 {
   "teams": [
     {
-      "name": "Platform Team",
-      "project_key": "SIL",
+      "name": "Orbit Team",
+      "project_key": "ORB",
       "board_type": "scrum",
       "completed_statuses": [
         "Done",
@@ -11,8 +11,8 @@
       ]
     },
     {
-      "name": "Engineering Team",
-      "project_key": "PLAT",
+      "name": "Nova Team",
+      "project_key": "NOVA",
       "board_type": "scrum",
       "completed_statuses": [
         "Done",

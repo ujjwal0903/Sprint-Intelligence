@@ -7,7 +7,8 @@ Build a reliable AI-assisted Jira sprint reporting system.
 ## Architecture
 
 - The Copilot agent orchestrates the workflow.
-- Jira MCP retrieves live Jira data.
+- Jira MCP retrieves permission-scoped Jira data; Python does not invoke MCP.
+- MCP results are mapped to the canonical issue JSON contract in `README.md`.
 - Python handles data processing and deterministic metrics.
 - Jinja2 generates the HTML report.
 
@@ -19,10 +20,14 @@ Build a reliable AI-assisted Jira sprint reporting system.
 - Do not hardcode Jira credentials.
 - Keep Jira retrieval separate from metrics calculation.
 - Use pagination wherever the available tool supports it.
-- Deduplicate issues by issue key.
+- Do not silently truncate results; confirm the final page or report retrieval as incomplete.
+- Deduplicate by issue key within each sprint (issue key and sprint ID); retain the same issue when it appears in different sprint snapshots.
 - Validate all input data.
+- Exclude records without an unambiguous sprint ID and name from sprint metrics; report why.
 - Do not invent missing sprint metrics.
 - Explain when historical data is unavailable.
+- A current issue sprint field or export is not proof of complete historical sprint membership.
+- Label assignee breakdowns as assignee workload, not team analytics.
 - Write unit tests for data-processing and metrics logic.
 - Prefer small, reusable functions with type hints.
 - Review generated code and commands before execution.

@@ -104,6 +104,13 @@ def generate_insights(
 
     blocked_count = _count(metrics, "blocked_issue_count")
     blocked_issues = [issue for issue in issues if _issue_status(issue) == "blocked"]
+    effective_blocked_count = (
+        max(blocked_count, len(blocked_issues))
+        if blocked_count is not None
+        else len(blocked_issues)
+        if issues
+        else None
+    )
     if blocked_issues:
         major_blockers = [_issue_label(issue) for issue in blocked_issues]
         if blocked_count is not None and blocked_count > len(blocked_issues):
@@ -122,6 +129,13 @@ def generate_insights(
 
     carryover_count = _count(metrics, "carryover_count")
     carryover_issues = [issue for issue in issues if _issue_is_carryover(issue)]
+    effective_carryover_count = (
+        max(carryover_count, len(carryover_issues))
+        if carryover_count is not None
+        else len(carryover_issues)
+        if issues
+        else None
+    )
     if carryover_issues:
         carryover_observations = [
             f"{len(carryover_issues)} carryover issue(s) identified in the issue data."
@@ -144,17 +158,45 @@ def generate_insights(
         carryover_observations = ["No carryover issues recorded."]
 
     unassigned_count = _count(metrics, "unassigned_issue_count")
+    observed_unassigned_count = sum(
+        issue.get("assignee") is None
+        or (
+            isinstance(issue.get("assignee"), str)
+            and not issue.get("assignee").strip()
+        )
+        for issue in issues
+    )
+    if unassigned_count is None and issues:
+        unassigned_count = observed_unassigned_count
     incomplete_count = (
         max(total_issues - completed_issues, 0)
         if total_issues is not None and completed_issues is not None
         else None
     )
     potential_risks = []
-    if blocked_count:
-        potential_risks.append(f"{blocked_count} blocked issue(s) remain recorded.")
-    if carryover_count:
+    if effective_blocked_count:
         potential_risks.append(
-            f"{carryover_count} carryover issue(s) are included in this sprint."
+            f"{effective_blocked_count} blocked issue(s) are indicated by the supplied data."
+        )
+    if (
+        blocked_count is not None
+        and issues
+        and blocked_count != len(blocked_issues)
+    ):
+        potential_risks.append(
+            "The blocked-issue metric differs from the issue records; verify the inputs."
+        )
+    if effective_carryover_count:
+        potential_risks.append(
+            f"{effective_carryover_count} carryover issue(s) are indicated by the supplied data."
+        )
+    if (
+        carryover_count is not None
+        and issues
+        and carryover_count != len(carryover_issues)
+    ):
+        potential_risks.append(
+            "The carryover metric differs from the issue records; verify the inputs."
         )
     if incomplete_count:
         potential_risks.append(f"{incomplete_count} issue(s) are not marked complete.")
@@ -169,11 +211,11 @@ def generate_insights(
         potential_risks.append("No risks are indicated by the supplied metrics or issues.")
 
     recommended_actions = []
-    if blocked_count:
+    if effective_blocked_count:
         recommended_actions.append(
             "Review the blocked issues and confirm their next steps."
         )
-    if carryover_count:
+    if effective_carryover_count:
         recommended_actions.append(
             "Review carryover issues and confirm their owners and planned follow-up."
         )

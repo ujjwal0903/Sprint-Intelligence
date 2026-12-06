@@ -3,15 +3,21 @@
 import math
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from .data_processor import normalize_status
+from .insights import generate_insights
+from .resource_paths import get_resource_root
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_TEMPLATE_DIR = _PROJECT_ROOT / "templates"
-_DEFAULT_OUTPUT_PATH = _PROJECT_ROOT / "output" / "sprint-report.html"
+
+_SOURCE_ROOT = Path(__file__).resolve().parents[2]
+_RESOURCE_ROOT = get_resource_root(__file__, _SOURCE_ROOT)
+_TEMPLATE_DIR = _RESOURCE_ROOT / "templates"
+_DEFAULT_OUTPUT_PATH = Path.cwd() / "output" / "sprint-report.html"
 _STATUS_COLORS = {
     "blocked": "#d45353",
     "done": "#2d8a70",
@@ -55,20 +61,20 @@ def _display_status(issue: Mapping[str, Any]) -> str:
     return "Unknown"
 
 
-def _metric_number(metrics: Mapping[str, Any], key: str) -> int | float:
-    value = metrics.get(key, 0)
+def _metric_number(metrics: Mapping[str, Any], key: str) -> int | float | None:
+    value = metrics.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
+        return None
     try:
         if math.isfinite(value):
             return value
     except OverflowError:
-        pass
-    return 0
+        return None
+    return None
 
 
-def _format_number(value: int | float) -> str:
-    return f"{value:g}"
+def _format_number(value: int | float | None) -> str:
+    return f"{value:g}" if value is not None else "Unavailable"
 
 
 def _issue_summary(issue: Mapping[str, Any]) -> dict[str, Any]:
@@ -90,17 +96,28 @@ def generate_report(
     data_quality_warnings: Sequence[str] = (),
     output_path: str | Path | None = None,
     completed_statuses: Collection[str] = ("Done",),
+    project_key: str | None = None,
+    sprint_name: str | None = None,
+    sprint_id: str | None = None,
+    executive_summary: Mapping[str, Any] | None = None,
+    source_label: str = "supplied sprint issue data",
 ) -> Path:
     """Render a local, self-contained HTML report and return its output path.
 
     The issue list should represent the sprint being reported. Statuses listed in
-    ``completed_statuses`` are treated as completed in the team breakdown.
+    ``completed_statuses`` are treated as completed in the assignee workload.
     """
     completed_status_set = {
-        status.strip().casefold()
+        normalize_status(status)[0].casefold()
         for status in completed_statuses
         if isinstance(status, str) and status.strip()
     }
+    if executive_summary is None:
+        executive_summary = generate_insights(
+            metrics,
+            data_quality_warnings=data_quality_warnings,
+            issues=issues,
+        )
 
     sprint_names = sorted(
         {
@@ -120,13 +137,16 @@ def generate_report(
         },
         key=str.casefold,
     )
-    sprint_title = (
+    inferred_sprint_title = (
         sprint_names[0]
         if len(sprint_names) == 1
         else f"{len(sprint_names)} sprints"
         if sprint_names
         else "Sprint report"
     )
+    sprint_title = sprint_name or inferred_sprint_title
+    if project_key and project_key not in project_keys:
+        project_keys = [project_key]
 
     status_counts: dict[str, int] = defaultdict(int)
     for issue in issues:
@@ -160,6 +180,7 @@ def generate_report(
                 "issue_count": 0,
                 "completed_count": 0,
                 "story_points": 0,
+                "points_issue_count": 0,
             },
         )
         row["issue_count"] += 1
@@ -168,6 +189,7 @@ def generate_report(
         points = _valid_story_points(issue)
         if points is not None:
             row["story_points"] += points
+            row["points_issue_count"] += 1
 
     team_rows = sorted(team.values(), key=lambda row: row["assignee"].casefold())
     for row in team_rows:
@@ -189,23 +211,94 @@ def generate_report(
     total_points = _metric_number(metrics, "total_story_points")
     completed_points = _metric_number(metrics, "completed_story_points")
     completion_percentage = _metric_number(metrics, "completion_percentage")
+    total_issue_count = _metric_number(metrics, "total_issue_count")
+    completed_issue_count = _metric_number(metrics, "completed_issue_count")
+    point_issue_count = _metric_number(metrics, "issues_with_story_points")
+    missing_point_issue_count = _metric_number(metrics, "issues_missing_story_points")
+    completed_point_issue_count = _metric_number(
+        metrics, "completed_issues_with_story_points"
+    )
+    total_points_value = (
+        _format_number(total_points)
+        if point_issue_count is None
+        or point_issue_count > 0
+        or total_issue_count == 0
+        else "Unavailable"
+    )
+    completed_points_value = (
+        _format_number(completed_points)
+        if completed_point_issue_count is None
+        or completed_point_issue_count > 0
+        or completed_issue_count == 0
+        else "Unavailable"
+    )
     kpis = [
-        {"label": "Issues", "value": str(_metric_number(metrics, "total_issue_count"))},
+        {"label": "Issues", "value": _format_number(total_issue_count)},
         {
             "label": "Completed",
             "value": (
-                f"{_metric_number(metrics, 'completed_issue_count'):g} "
-                f"of {_metric_number(metrics, 'total_issue_count'):g}"
+                f"{_format_number(completed_issue_count)} "
+                f"of {_format_number(total_issue_count)}"
+            )
+            if completed_issue_count is not None and total_issue_count is not None
+            else "Unavailable",
+        },
+        {
+            "label": "Issue completion",
+            "value": (
+                f"{completion_percentage:g}%"
+                if completion_percentage is not None
+                else "Unavailable"
             ),
         },
-        {"label": "Completion", "value": f"{completion_percentage:g}%"},
-        {"label": "Story points", "value": _format_number(total_points)},
-        {"label": "Completed points", "value": _format_number(completed_points)},
+        {"label": "Known story points", "value": total_points_value},
+        {"label": "Known completed points", "value": completed_points_value},
         {
             "label": "Carryover",
-            "value": str(_metric_number(metrics, "carryover_count")),
+            "value": _format_number(_metric_number(metrics, "carryover_count")),
+        },
+        {
+            "label": "Blocked",
+            "value": _format_number(_metric_number(metrics, "blocked_issue_count")),
+        },
+        {
+            "label": "Unassigned",
+            "value": _format_number(_metric_number(metrics, "unassigned_issue_count")),
         },
     ]
+    if point_issue_count is not None and total_issue_count is not None:
+        point_coverage = (
+            f"Estimates present for {point_issue_count:g} of {total_issue_count:g} issues"
+        )
+    else:
+        point_coverage = "Story-point coverage unavailable"
+    if missing_point_issue_count:
+        point_coverage += f"; {missing_point_issue_count:g} missing or invalid"
+
+    metadata = [
+        f"Project {project_key}" if project_key else None,
+        f"Sprint ID {sprint_id}" if sprint_id else None,
+        f"Generated {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')}",
+        f"Source: {source_label}",
+    ]
+    summary_labels = (
+        ("sprint_progress", "Sprint progress"),
+        ("major_blockers", "Major blockers"),
+        ("carryover_observations", "Carryover observations"),
+        ("potential_risks", "Potential risks"),
+        ("recommended_follow_up_actions", "Recommended follow-up"),
+    )
+    executive_sections = []
+    for key, label in summary_labels:
+        content = (executive_summary or {}).get(key)
+        if isinstance(content, str):
+            items = [content]
+        elif isinstance(content, Sequence) and not isinstance(content, (str, bytes)):
+            items = [item for item in content if isinstance(item, str)]
+        else:
+            items = []
+        if items:
+            executive_sections.append({"title": label, "items": items})
 
     environment = Environment(
         loader=FileSystemLoader(str(_TEMPLATE_DIR)),
@@ -219,11 +312,14 @@ def generate_report(
         sprint_names=sprint_names,
         project_keys=project_keys,
         kpis=kpis,
+        point_coverage=point_coverage,
+        metadata=[value for value in metadata if value],
         status_distribution=status_distribution,
         team_rows=team_rows,
         blockers=blockers,
         carryovers=carryovers,
         data_quality_warnings=list(data_quality_warnings),
+        executive_sections=executive_sections,
     )
 
     destination = Path(output_path) if output_path is not None else _DEFAULT_OUTPUT_PATH
