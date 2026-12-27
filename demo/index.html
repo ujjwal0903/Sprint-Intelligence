@@ -24,21 +24,80 @@
     table{width:100%;border-collapse:collapse;text-align:left;font-size:.95rem}th,td{padding:.8rem .6rem;border-bottom:1px solid #e1e8f1;vertical-align:top}th{color:#4a5b70;font-size:.86rem}tbody tr:last-child td{border:0}.key{font-weight:700;white-space:nowrap}.status{font-weight:650}
     .architecture{display:grid;grid-template-columns:repeat(4,1fr);gap:.8rem}.architecture div{padding:1rem;background:#fff;border:1px solid #dae3ef;border-radius:10px}.architecture strong{display:block;margin-bottom:.3rem}
     footer{color:#52637a;border-top:1px solid #d6e1ee;padding-top:1.2rem;font-size:.91rem}
-    @media(max-width:760px){.cards{grid-template-columns:1fr}.architecture{grid-template-columns:1fr 1fr}header{padding:2rem 1.25rem}main{padding-top:1rem}.card{padding:1rem}.stat{font-size:2.2rem}}
+    .plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+    .plots .panel{padding:.3rem;min-width:0;overflow:hidden}
+    details{margin-top:.6rem}summary{cursor:pointer;color:#805019}
+    .review{border-left:4px solid #b97820}
+    @media(max-width:760px){.plots{grid-template-columns:1fr}.cards{grid-template-columns:1fr}.architecture{grid-template-columns:1fr 1fr}header{padding:2rem 1.25rem}main{padding-top:1rem}.card{padding:1rem}.stat{font-size:2.2rem}}
     @media(max-width:400px){.architecture{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
 <header>
-  <p class="eyebrow">Engineering project · Interactive portfolio demo</p>
+  <p class="eyebrow">Executive overview &middot; Synthetic data</p>
   <h1>Sprint Intelligence</h1>
-  <p class="lede">Turn permission-scoped Jira snapshots into repeatable sprint metrics, evidence-based insights and standalone reports. Explore six fictional Scrum snapshots and a Kanban board without credentials.</p>
+  <p class="lede">Two Scrum teams and one Kanban board. Trace each number from the leadership view to the individual report.</p>
   <nav class="nav" aria-label="Demo navigation">
     <a class="primary" href="#orb">Orbit sprints</a><a href="#nova">Nova sprints</a><a href="#flow">Kanban board</a><a href="#architecture">Architecture</a><a href="https://github.com/ujjwal0903/Sprint-Intelligence">Source on GitHub</a>
   </nav>
 </header>
 <main>
-  <aside class="notice"><strong>Sample mode only.</strong> Everything below is generated from fictional Jira issue snapshots by the project's Python reporting engine. No Jira data, API keys or AI calls are used. The overview shows snapshot metrics. Orbit and Flow detail reports also include synthetic lifecycle evidence and interactive charts; Nova deliberately demonstrates the history-unavailable fallback.</aside>
+  <section aria-labelledby="coverage">
+    <h2 id="coverage">Delivery by reporting window</h2>
+    <p class="muted">Different periods and scopes. Snapshot Done counts reflect supplied statuses, not period throughput. Snapshot capture times are unknown. Scrum has no configured WIP mapping.</p>
+    <div class="panel table-wrap">
+      <table>
+        <thead><tr><th>Reports</th><th>Scope / UTC</th><th>Snapshot Done</th><th>Snapshot WIP</th><th>Historical evidence</th></tr></thead>
+        <tbody>
+        {% for run in overview %}
+          {% set h = run.historical_metrics %}
+          <tr>
+            <th><a href="#{{ run.project_key|lower }}">{{ run.project_key }} &darr;</a><br>{{ run.board_type|capitalize }}</th>
+            <td>{{ run.sprint_name or 'Board' }}<br>
+              {% if run.board_type == 'kanban' %}{{ run.period_start }} to {{ run.period_end }} inclusive
+              {% elif h %}{{ h.selected.timeline[0].at[:16]|replace('T',' ') }} to {{ h.selected.cutoff[:16]|replace('T',' ') }}
+              {% else %}Dates unavailable{% endif %}
+            </td>
+            <td>{{ run.completed_issue_count }} of {{ run.issue_count }}</td>
+            <td>{{ run.wip_count if run.wip_count is not none else 'Unavailable' }}</td>
+            <td>
+            {% if not h %}Snapshot only &middot; no verified history
+            {% elif h.type == 'scrum' %}
+              {% set r = h.selected %}
+              <strong>{{ r.delivered_issues }} delivered</strong> &middot; {{ r.planned_delivered }} of {{ r.planned_issues }} committed items delivered<br>
+              Scope events +{{ r.added_events }} / &minus;{{ r.removed_events }} &middot; {{ r.estimate_changes }} estimate change(s)<br>
+              Velocity &middot; {{ r.delivered_known_points }} known points ({{ r.delivered_estimated }}/{{ r.delivered_issues }} estimated)
+            {% else %}
+              <strong>{{ h.throughput }} completed</strong> &middot; {{ h.historical_wip }} WIP at period end<br>
+              Cycle time ({{ h.cycle_times|length }}/{{ h.throughput }}) &middot;
+              {% if h.median_cycle_days is not none %}median {{ '%.2f'|format(h.median_cycle_days) }} d / P85 {{ '%.2f'|format(h.p85_cycle_days) }} d{% else %}unavailable{% endif %}
+            {% endif %}
+            {% if run.warnings %}<details><summary>{{ run.warnings|length }} data quality notes</summary><ul>
+              {% for warning in run.warnings %}<li>{{ warning }}</li>{% endfor %}
+            </ul></details>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <aside class="panel review">
+      <h3>What needs attention</h3>
+      {% for run in overview %}
+        {% set h = run.historical_metrics %}
+        {% if not h %}
+          <div><strong>{{ run.project_key }}</strong> &middot; History unavailable. Commitment and flow trends are withheld.</div>
+        {% elif h.type == 'scrum' and h.selected.delivered_estimated < h.selected.delivered_issues %}
+          <div><strong>{{ run.project_key }}</strong> &middot; Only {{ h.selected.delivered_estimated }} of {{ h.selected.delivered_issues }} deliveries have estimates. Velocity covers part of the work.</div>
+        {% elif h.type == 'kanban' %}
+          <div><strong>{{ run.project_key }}</strong> &middot;
+          {% if h.ages %}Oldest WIP at period end was {{ h.ages[0].key }} ({{ '%.1f'|format(h.ages[0].days) }} days).{% endif %}
+          {% if h.unmapped_at_end %} Unmapped at cutoff &middot; {{ h.unmapped_at_end }} excluded from WIP.{% endif %}</div>
+        {% endif %}
+      {% endfor %}
+    </aside>
+    <div class="plots">{% for chart in charts %}<div class="panel">{{ chart|safe }}</div>{% endfor %}</div>
+  </section>
   {% for group in groups %}
   <section id="{{ group.project|lower }}" aria-labelledby="{{ group.project|lower }}-title">
     <h2 id="{{ group.project|lower }}-title">{{ group.name }} <span class="id">({{ group.project }})</span></h2>
