@@ -1,16 +1,20 @@
 """Command-line entry point for Jira Sprint Intelligence reports."""
 
 import argparse
+import shutil
+from tempfile import TemporaryDirectory
 import json
 import sys
 import traceback
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
 
 from sprint_agent.common_metrics import status_keys
+from sprint_agent.archive import catalogue, new_run, save
+from sprint_agent.board import import_board
 from sprint_agent.data_processor import process_issues, sprint_identity
 from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
@@ -111,6 +115,8 @@ def load_team_config(path: str | Path) -> list[dict[str, Any]]:
             return [value.strip() for value in values]
 
         normalized_team["blocked_statuses"] = configured_status_list("blocked_statuses", ["Blocked"])
+        if "board_statuses" in team:
+            normalized_team["board_statuses"] = configured_status_list("board_statuses")
         aliases = normalized_team["board_type"] == "scrum"
         done = status_keys(normalized_team["completed_statuses"], normalize_aliases=aliases)
         if done & status_keys(normalized_team["blocked_statuses"], normalize_aliases=aliases):
@@ -447,7 +453,7 @@ def run_report(
     )
     warnings.extend(sprint_warnings)
     issues, processing_warnings = process_issues(
-        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses]
+        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses, *team.get("board_statuses", [])]
     )
     warnings.extend(processing_warnings)
     historical, history_notice = _historical_metrics(history_path, team, issues, warnings, sprint_id=sprint_id)
@@ -529,11 +535,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
                         help="Canonical lifecycle JSON export (sample mode defaults to bundled synthetic history)")
     parser.add_argument("--no-history", action="store_true", help="Generate snapshot-only analytics")
     parser.add_argument("--no-charts", action="store_true", help="Generate a lightweight report without Plotly figures")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--board-export", type=Path, help="Import authorized MCP board evidence and report every sprint")
+    modes.add_argument("--library", action="store_true", help="Rebuild the local report library")
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT_PATH,
-        help="HTML report output path (default: output/sprint-report.html).",
+        help="Optional extra HTML copy. Existing files are preserved.",
     )
     parser.add_argument(
         "--verbose",
@@ -543,21 +551,67 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def archived_report(args, folder):
+    config = folder / "teams.json"
+    shutil.copyfile(args.config, config)
+    issues = folder / "issues.json"
+    if args.source == "jira":
+        if args.jira_data is None:
+            raise ValueError("--jira-data is required for Jira")
+        if args.jira_data == "-":
+            issues.write_text(sys.stdin.read(), encoding="utf-8")
+        else:
+            shutil.copyfile(args.jira_data, issues)
+    else:
+        shutil.copyfile(DEFAULT_SAMPLE_PATH, issues)
+    history = args.history_data
+    if not args.no_history and history is None and args.source == "sample":
+        history = DEFAULT_HISTORY_PATH
+    if history:
+        shutil.copyfile(history, folder / "history.json")
+        history = folder / "history.json"
+    save(folder / "request.json", dict(source=args.source, project=args.project, sprint=args.sprint,
+                                      start=args.from_date, end=args.to_date, charts=not args.no_charts))
+    run = run_report(source=args.source, project=args.project, sprint=args.sprint, config_path=config,
+                     jira_data=issues if args.source == "jira" else None, output_path=folder / "report.html",
+                     from_date=args.from_date, to_date=args.to_date, history_data=history,
+                     include_charts=not args.no_charts, use_history=not args.no_history)
+    return run
+
+
+def publish_copy(run, args):
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with args.output.open("xb") as stream:
+                stream.write(run.output_path.read_bytes())
+        except FileExistsError:
+            print(f"Preserved existing file {args.output}. New report is in the archive.")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+    if not (sys.argv[1:] if argv is None else argv):
+        args.library = True
     try:
-        run = run_report(
-            source=args.source,
-            project=args.project,
-            sprint=args.sprint,
-            config_path=args.config,
-            jira_data=args.jira_data,
-            output_path=args.output,
-            from_date=args.from_date, to_date=args.to_date,
-            history_data=args.history_data, include_charts=not args.no_charts, use_history=not args.no_history,
-        )
+        root = Path.cwd()
+        if args.board_export:
+            print(f"Board archive: {import_board(args.board_export, root, not args.no_charts)}")
+        elif not args.library:
+            private = root / "data/private"
+            private.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=private) as temp:
+                run = archived_report(args, Path(temp))
+                folder = new_run(root)
+                for path in Path(temp).iterdir():
+                    path.rename(folder / path.name)
+                run = replace(run, output_path=folder / run.output_path.name)
+        print(f"Report library: {catalogue(root)}")
+        if args.board_export or args.library:
+            return 0
+        publish_copy(run, args)
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         if args.verbose:

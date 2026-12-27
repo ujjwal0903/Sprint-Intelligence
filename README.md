@@ -6,6 +6,35 @@ Sprint Intelligence turns authorized Jira Scrum and Kanban issue snapshots into 
 
 [Open the synthetic demo](https://ujjwal0903.github.io/Sprint-Intelligence/) | [Build locally](#portfolio-demo)
 
+## Phase 4 local report library
+
+Run `python main.py` from the repository root and open [the local main page](output/index.html). The search box filters by sprint, run date or file. This command rebuilds the catalogue without contacting Jira. Run it again after manually adding reports or rebuilding the demo.
+
+Each CLI run saves its inputs and HTML in a unique timestamped directory under `data/private/runs/`. The library shows the newest board report per sprint ID and groups earlier runs under **Older sprint versions**. It also lists standalone HTML in `data/private/` and `output/`. An optional `--output` copy is created only when its destination is free. The synthetic demo has one link to `dist/index.html`. Compressed backups named `data/private/superseded-*.zip` appear under Other resources. Keep the folders together when backing up the catalogue. Git ignores the archive, so a clone cannot restore it.
+
+### Import a board capture
+
+```powershell
+python main.py --board-export data/private/board-evidence.json
+python main.py --library
+```
+
+Use a fresh input filename for each capture. The import replays an existing export offline. A fresh Jira read requires an MCP session with OAuth. The site allowlist and board checks are in `src/sprint_agent/board.py`. Keep tokens and OAuth files outside the capture.
+
+Build a JSON object from the read-only MCP responses, using the contents of each response's `data` property.
+
+| Property | Value |
+| --- | --- |
+| `site`, `as_of` | Approved HTTPS site origin and timezone-aware capture timestamp |
+| `board` | `getJiraBoardConfig` for board 1. Verify SCRUM before reading issues. |
+| `sprints` | `listJiraBoardSprints` including actual close dates and origin board IDs |
+| `issues` | `getJiraBoardIssueData` with dataset `all` and JQL `project = SCRUM`. Enrich only returned keys via scoped JQL evidence. Preserve precise creation times, status, project, issue type, summary, customFields.Sprint and the board estimate field. |
+| `changelogs` | Object keyed by each board issue key, containing its `listJiraIssueChangelogs` result with IDs, precise timestamps and field changes |
+
+Follow every page, check continuity and merge only complete results. Retain the original total, first startAt, concatenated values and final isLast. For issue searches combine issues and discard consumed page tokens. The example test in `tests/test_archive.py` shows the shape. Missing or inconsistent histories should be investigated before importing. Pagination checks cannot recover deleted or invisible issues.
+
+The importer renders each populated sprint, uses close-time status and estimates for closed sprints, and uses the export cutoff for active work. Future reports show planning snapshots only. Assignees, labels, summaries and priority reflect the export. Carryover is inferred from unfinished earlier sprint snapshots. A current status or estimate with no recorded changes is treated as unchanged. Unknown points remain missing. The archive retains the supplied evidence, including any personal details it contains.
+
 ## Problem and goals
 
 Agile reports often mix incomplete issue data, changing sprint membership, and subjective interpretation. This project separates retrieval from analysis: Jira MCP supplies data, Python validates and calculates metrics, and Jinja2 renders the report. The LLM may orchestrate or summarize, but it is not the source of numerical results.
@@ -141,7 +170,7 @@ python main.py --source sample --project FLOW --from 2026-12-01 --to 2026-12-14 
 
 Kanban uses inclusive UTC calendar dates (`YYYY-MM-DD`). Do not supply `--sprint` in Kanban mode, or date flags in Scrum mode. For the synthetic FLOW example expect **12 snapshot issues, 4 WIP, 3 known period completions, 1 blocker and 1 unmapped status**. A missing resolution date and a reopened issue are intentionally present to demonstrate data-quality warnings.
 
-The report defaults to `output/sprint-report.html`. Override the location with `--output`. Sample sprint IDs are `1401`–`1403` for ORB and `801`–`803` for NOVA.
+Reports appear in `output/index.html`. Sample sprint IDs are `1401`–`1403` for ORB and `801`–`803` for NOVA.
 
 ## Portfolio demo
 
@@ -173,12 +202,12 @@ codex mcp list
 
 Start a fresh Codex session in VS Code and inspect its tools. A Copilot agent definition alone does not register a Codex server. Verify authentication with a single read-only JQL search restricted to the approved personal site and project (for example, `project = SCRUM ORDER BY key ASC`, limit 1). Stop if site isolation cannot be confirmed. A successful search proves only issue access.
 
-**Live verification pending.** The Phase 3 development session exposed no Jira tools. Authentication, board configuration, field IDs, pagination and live metric reconciliation remain unverified. The following is a mapping procedure, not an observed site configuration.
+The Phase 4 validation used a personal board capture. Check the approved scope and field configuration again for each fresh export.
 
 1. Confirm board 1 belongs to the personal SCRUM project and its filter stays in scope. Read column mappings, estimation configuration and field metadata. Match the configured estimation field by ID, preserve zero and use null for unknown points. Never guess a custom field ID. Map issue key, project key, status name and verified sprint ID/name into the snapshot contract below. Omit personal identities.
 2. Follow each operation's next token or start/total through board issues, sprint lists and per-issue changelogs. Check totals, duplicate IDs and gaps, including issues removed from sprints. Capture actual start and completion timestamps, not scheduled ends.
 3. Starting at a consistent export cutoff, reverse complete changes newest first using prior values for status, sprint ID sets and estimates. Verify each after-value before undoing it. Record the resulting creation state as initial, then emit chronological after-values, grouping simultaneous fields. Replay forward and reconcile against the export. Unresolved order, missing creation evidence, partial pages or unknown membership invalidate completeness.
-4. Check selected issue keys by hand against the sprint boundaries or Kanban period and reconcile the report counts. Only assert completeness after coverage checks. If board scope is uncertain, withhold board-wide claims. If history is unavailable, omit it and label the snapshot limitations. Keep exports in ignored `data/private/` and use a new local output filename. Never publish a live report. The default output/sprint-report.html is already tracked, so always override it for Jira runs.
+4. Reconcile selected issues against sprint boundaries or the Kanban period. Withhold board-wide claims when scope is uncertain. For partial evidence use the snapshot CLI without history. Keep exports under ignored `data/private/`. Never publish a live report.
 
 ## Jira MCP workflow
 

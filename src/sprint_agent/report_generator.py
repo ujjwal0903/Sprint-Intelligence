@@ -368,5 +368,12 @@ def generate_report(
 
     destination = Path(output_path) if output_path is not None else _DEFAULT_OUTPUT_PATH
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(html, encoding="utf-8")
-    return destination
+    from uuid import uuid4
+    target = destination
+    while True:
+        try:
+            with target.open("x", encoding="utf-8") as stream:
+                stream.write(html)
+            return target
+        except FileExistsError:
+            target = destination.with_name(f"{destination.stem}-{uuid4().hex[:12]}{destination.suffix}")
