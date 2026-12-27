@@ -48,6 +48,23 @@ def test_close_and_repeat(tmp_path):
     assert page.index(second.name) < page.index("<details>") < page.index(first.name)
 
 
+def test_active_health_is_archived_and_linked(tmp_path):
+    data = evidence()
+    sprint = data["sprints"]["values"][0]
+    sprint.update(state="active", endDate=sprint.pop("completeDate"))
+    data["as_of"] = "2026-01-03T12:00:00Z"
+    data["changelogs"]["SCRUM-42"] = page([])
+    data["issues"]["issues"][0]["fields"]["status"]["name"] = "Blocked"
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(data))
+    folder = import_board(path, tmp_path, False)
+    health = json.loads((folder / "health-10.json").read_text(encoding="utf-8"))
+    assert health["level"] == "risk"
+    html = (folder / "active-10.html").read_text(encoding="utf-8")
+    assert "Past planned end" in html and '<p class="keys">SCRUM-42</p>' in html
+    assert "At risk" in catalogue(tmp_path).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("bad", ["site", "project", "board", "sprint", "history", "chain", "page"])
 def test_invalid_evidence(bad):
     data = evidence()

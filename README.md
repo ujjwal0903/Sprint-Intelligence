@@ -6,6 +6,20 @@ Sprint Intelligence turns authorized Jira Scrum and Kanban issue snapshots into 
 
 [Open the synthetic demo](https://ujjwal0903.github.io/Sprint-Intelligence/) | [Build locally](#portfolio-demo)
 
+## Phase 5A sprint health
+
+Open a Scrum report to see the assessment, its evidence and suggested actions. Board imports also store a `health-<sprint ID>.json` file alongside each new report. The library shows the active sprint rating. Historical reports remain unchanged.
+
+Only an active sprint with a nonempty snapshot matching the historical membership and statuses at export gets a delivery rating. Closed sprints show retrospective observations, future sprints show planning gaps and snapshots without matching history withhold the rating. The calculation uses the captured timestamp even when rerun later.
+
+| Rating | Rule |
+| --- | --- |
+| At risk | Open work after the planned end, issue completion at least 20 percentage points behind elapsed time, or an open issue continuously blocked or in review for at least 48 hours in scope |
+| Needs attention | Other flags, including additions of at least 20% of initial issue count, zero starting scope, open blockers, reopened work, repeated carryover, missing estimates or ownership concerns |
+| No flags detected | No configured rule fired on the supplied evidence |
+
+These are heuristic thresholds, not delivery probabilities. Durations use elapsed calendar hours. Review statuses are In Review, Code Review and Review. A status change or sprint re-entry resets the timer. Repeated carryover requires unfinished membership at two or more earlier closes. Reopened items must still be unfinished. Ownership flags use snapshot assignees and priority. A single owner holding over half of at least four open issues triggers review. Counts do not measure effort. A numerical zero is an estimate. Scope churn counts addition events even when removals offset them.
+
 ## Phase 4 local report library
 
 Run `python main.py` from the repository root and open [the local main page](output/index.html). The search box filters by sprint, run date or file. This command rebuilds the catalogue without contacting Jira. Run it again after manually adding reports or rebuilding the demo.

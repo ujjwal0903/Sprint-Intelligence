@@ -20,6 +20,7 @@ from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
 from sprint_agent.metrics import calculate_sprint_metrics
 from sprint_agent.history import HistoryUnavailable, check_snapshot_coverage, load_history
+from sprint_agent.health import assess, lifecycle_evidence
 from sprint_agent.historical_metrics import kanban_history, scrum_history
 from sprint_agent.kanban_metrics import calculate_kanban_metrics, generate_kanban_insights
 from sprint_agent.report_generator import generate_report
@@ -51,6 +52,7 @@ class ReportRun:
     wip_count: int | None = None
     completed_in_period: int | None = None
     historical_metrics: dict[str, Any] | None = None
+    health: dict[str, Any] | None = None
 
 
 def load_team_config(path: str | Path) -> list[dict[str, Any]]:
@@ -329,6 +331,8 @@ def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
         check_snapshot_coverage(history, issues)
         if team["board_type"] == "scrum":
             metrics = scrum_history(history, sprint_id, team["completed_statuses"])
+            metrics["health_evidence"] = lifecycle_evidence(
+                history, metrics["selected"], issues, team["completed_statuses"])
         else:
             if end == date.max:
                 raise HistoryUnavailable("The UTC cutoff of this reporting period cannot be represented.")
@@ -467,6 +471,9 @@ def run_report(
         warnings.append("No valid issues were retrieved for the selected sprint.")
 
     metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses)
+    health = assess(issues, team, historical and historical["health_evidence"], sprint_state)
+    if historical and historical["health_evidence"] is None:
+        health["note"] = "Snapshot membership or status differs from history. Delivery health withheld."
     executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses)
     destination = generate_report(
         issues,
@@ -479,6 +486,7 @@ def run_report(
         sprint_name=sprint_name,
         sprint_id=sprint_id,
         sprint_state=sprint_state,
+        health=health,
         executive_summary=executive_summary,
         source_label=source_label,
         historical=historical, history_notice=history_notice, include_charts=include_charts,
@@ -492,6 +500,7 @@ def run_report(
         output_path=destination,
         warnings=tuple(warnings),
         historical_metrics=historical,
+        health=health,
     )
 
 

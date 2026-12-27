@@ -105,6 +105,12 @@ def catalogue(root: Path) -> Path:
                 badge = "Planning" if state == "future" else state.title()
                 detail = f'<b>{badge}</b> &nbsp; Sprint ID {sid}'
                 preview = _board_preview(path.parent, sid, state, read)
+                if state == "active":
+                    try:
+                        health = read(path.parent / f"health-{sid}.json")
+                        preview += f'<span class="rating">{escape(str(health["label"]))} · {len(health["flags"])} signals</span>'
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass  # Earlier archives predate health assessments.
                 if stamp:
                     preview += f'<small>Run · {stamp:%d %b %Y, %H:%M:%S} UTC</small>'
             target.append(f'<a class="{state}" href="{href}">'
@@ -153,6 +159,7 @@ em{font:700 24px system-ui;color:#102c44;font-variant-numeric:tabular-nums}
 progress{width:100%;height:8px;accent-color:var(--accent);border:0;border-radius:8px;overflow:hidden;background:#e8eef4}
 progress::-webkit-progress-bar{background:#e8eef4}progress::-webkit-progress-value{background:var(--accent)}
 .open{border-top:1px solid #e2eaf0;padding-top:14px;font-size:14px;color:var(--accent)}
+.rating{font-size:14px;color:#284967}
 section:last-child div:has(a[download]){grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
 </style><header><article><b>SPRINT INTELLIGENCE &nbsp; / &nbsp; LOCAL ARCHIVE</b>
 <h1>Report library</h1>""" + str(count) + """ reports · Run timestamps in UTC</article></header>

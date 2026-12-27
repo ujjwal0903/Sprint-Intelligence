@@ -182,4 +182,5 @@ def import_board(source: Path, root: Path, charts=True):
         if not future:
             require(run.historical_metrics and run.historical_metrics["selected"]["final_scope"] == run.issue_count,
                     "Snapshot and lifecycle scope disagree")
+        save(folder / f"health-{sid}.json", run.health)
     return folder
