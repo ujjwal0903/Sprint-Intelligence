@@ -2,7 +2,7 @@
 
 ## Project purpose
 
-Build a reliable AI-assisted Jira sprint reporting system.
+Build a reliable AI-assisted Jira Scrum and Kanban reporting system.
 
 ## Architecture
 
@@ -21,10 +21,10 @@ Build a reliable AI-assisted Jira sprint reporting system.
 - Keep Jira retrieval separate from metrics calculation.
 - Use pagination wherever the available tool supports it.
 - Do not silently truncate results; confirm the final page or report retrieval as incomplete.
-- Deduplicate by issue key within each sprint (issue key and sprint ID); retain the same issue when it appears in different sprint snapshots.
+- Deduplicate Scrum by issue key and sprint ID; retain distinct sprint snapshots. Deduplicate Kanban by issue key within the selected project.
 - Validate all input data.
-- Exclude records without an unambiguous sprint ID and name from sprint metrics; report why.
-- Do not invent missing sprint metrics.
+- Exclude records without an unambiguous sprint ID and name from Scrum metrics; Kanban does not require sprints.
+- Do not invent missing metrics or silently classify unmapped workflow statuses. For Kanban use configured workflow groups and a UTC date window; label current snapshot metrics separately from known dated completions.
 - Explain when historical data is unavailable.
 - A current issue sprint field or export is not proof of complete historical sprint membership.
 - Label assignee breakdowns as assignee workload, not team analytics.

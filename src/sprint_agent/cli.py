@@ -6,13 +6,16 @@ import sys
 import traceback
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
 
+from sprint_agent.common_metrics import status_keys
 from sprint_agent.data_processor import process_issues, sprint_identity
 from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
 from sprint_agent.metrics import calculate_sprint_metrics
+from sprint_agent.kanban_metrics import calculate_kanban_metrics, generate_kanban_insights
 from sprint_agent.report_generator import generate_report
 from sprint_agent.resource_paths import get_resource_root
 
@@ -29,12 +32,17 @@ class ReportRun:
     """Summary of a completed report generation."""
 
     project_key: str
-    sprint_name: str
+    sprint_name: str | None
     issue_count: int
     completed_issue_count: int
-    completion_percentage: int | float
+    completion_percentage: int | float | None
     output_path: Path
     warnings: tuple[str, ...]
+    board_type: str = "scrum"
+    period_start: date | None = None
+    period_end: date | None = None
+    wip_count: int | None = None
+    completed_in_period: int | None = None
 
 
 def load_team_config(path: str | Path) -> list[dict[str, Any]]:
@@ -90,6 +98,26 @@ def load_team_config(path: str | Path) -> list[dict[str, Any]]:
         normalized_team["completed_statuses"] = [
             status.strip() for status in team["completed_statuses"]
         ]
+        def configured_status_list(field: str, default: list[str] | None = None) -> list[str]:
+            values = team.get(field, default)
+            if not isinstance(values, list) or not values or not all(
+                isinstance(value, str) and value.strip() for value in values
+            ):
+                raise ValueError(f"Team config entry {index} requires {field} as a list of non-empty strings")
+            return [value.strip() for value in values]
+
+        normalized_team["blocked_statuses"] = configured_status_list("blocked_statuses", ["Blocked"])
+        aliases = normalized_team["board_type"] == "scrum"
+        done = status_keys(normalized_team["completed_statuses"], normalize_aliases=aliases)
+        if done & status_keys(normalized_team["blocked_statuses"], normalize_aliases=aliases):
+            raise ValueError(f"Team config entry {index}: completed and blocked statuses overlap")
+        if normalized_team["board_type"] == "kanban":
+            normalized_team["wip_statuses"] = configured_status_list("wip_statuses")
+            normalized_team["backlog_statuses"] = configured_status_list("backlog_statuses", ["To Do"])
+            wip = status_keys(normalized_team["wip_statuses"], normalize_aliases=False)
+            backlog = status_keys(normalized_team["backlog_statuses"], normalize_aliases=False)
+            if done & wip or done & backlog or wip & backlog:
+                raise ValueError(f"Team config entry {index}: Kanban completed, WIP and backlog statuses overlap")
         normalized_teams.append(normalized_team)
     return normalized_teams
 
@@ -269,6 +297,18 @@ def _select_sprint(
     return selected, selected_records, warnings
 
 
+def parse_report_date(value: str | None, flag: str) -> date:
+    if not value:
+        raise ValueError(f"Kanban reports require {flag} YYYY-MM-DD")
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
+        return parsed
+    except ValueError as error:
+        raise ValueError(f"{flag} must be a valid YYYY-MM-DD date") from error
+
+
 def run_report(
     source: str = "sample",
     project: str | None = None,
@@ -276,6 +316,8 @@ def run_report(
     config_path: str | Path = DEFAULT_CONFIG_PATH,
     jira_data: str | Path | TextIO | None = None,
     output_path: str | Path = DEFAULT_OUTPUT_PATH,
+    from_date: str | None = None,
+    to_date: str | None = None,
 ) -> ReportRun:
     """Load, filter, normalize, measure, and render one sprint report."""
     if source == "sample":
@@ -318,13 +360,60 @@ def run_report(
             f"No team configuration found for project '{project_key}' in "
             f"{config_path}; add the project and its completed statuses"
         )
-    completed_statuses = matching_teams[0]["completed_statuses"]
+    team = matching_teams[0]
+    completed_statuses = team["completed_statuses"]
+    blocked_statuses = team["blocked_statuses"]
+    source_label = "synthetic sample snapshots" if source == "sample" else "canonical Jira MCP export"
+
+    if team["board_type"] == "kanban":
+        if sprint is not None:
+            raise ValueError("Kanban reports use --from and --to, not --sprint")
+        start, end = parse_report_date(from_date, "--from"), parse_report_date(to_date, "--to")
+        if start > end:
+            raise ValueError("--from must be on or before --to")
+        known_statuses = [*completed_statuses, *blocked_statuses, *team["wip_statuses"], *team["backlog_statuses"]]
+        issues, processing_warnings = process_issues(
+            project_records, board_type="kanban", configured_statuses=known_statuses,
+        )
+        warnings.extend(processing_warnings)
+        metrics, metric_warnings = calculate_kanban_metrics(
+            issues, start, end, completed_statuses=completed_statuses,
+            wip_statuses=team["wip_statuses"], backlog_statuses=team["backlog_statuses"],
+            blocked_statuses=blocked_statuses,
+        )
+        warnings.extend(metric_warnings)
+        warnings.append(
+            "Status, workload and WIP describe the supplied snapshot irrespective of the date window; "
+            "period completions use current completed status and a usable resolution date, "
+            "not complete transition history."
+        )
+        if not issues:
+            warnings.append("No valid issues were supplied for the selected board.")
+        destination = generate_report(
+            issues, metrics, data_quality_warnings=warnings, output_path=output_path,
+            completed_statuses=completed_statuses, blocked_statuses=blocked_statuses,
+            project_key=project_key, executive_summary=generate_kanban_insights(metrics),
+            source_label=source_label, board_type="kanban",
+            period_label=f"{start.isoformat()} to {end.isoformat()} (UTC, inclusive)",
+        )
+        return ReportRun(
+            project_key=project_key, sprint_name=None,
+            issue_count=metrics["total_issue_count"], completed_issue_count=metrics["completed_issue_count"],
+            completion_percentage=None, output_path=destination, warnings=tuple(warnings),
+            board_type="kanban", period_start=start, period_end=end,
+            wip_count=metrics["wip_count"], completed_in_period=metrics["completed_in_period"],
+        )
+
+    if from_date is not None or to_date is not None:
+        raise ValueError("Scrum reports use --sprint, not --from or --to")
 
     (sprint_id, sprint_name), sprint_records, sprint_warnings = _select_sprint(
         project_records, sprint
     )
     warnings.extend(sprint_warnings)
-    issues, processing_warnings = process_issues(sprint_records)
+    issues, processing_warnings = process_issues(
+        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses]
+    )
     warnings.extend(processing_warnings)
     warnings.append(
         "Historical sprint membership is limited to the supplied issue snapshots; "
@@ -333,23 +422,20 @@ def run_report(
     if not issues:
         warnings.append("No valid issues were retrieved for the selected sprint.")
 
-    metrics = calculate_sprint_metrics(issues, completed_statuses)
-    executive_summary = generate_insights(metrics, warnings, issues)
+    metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses)
+    executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses)
     destination = generate_report(
         issues,
         metrics,
         data_quality_warnings=warnings,
         output_path=output_path,
         completed_statuses=completed_statuses,
+        blocked_statuses=blocked_statuses,
         project_key=project_key,
         sprint_name=sprint_name,
         sprint_id=sprint_id,
         executive_summary=executive_summary,
-        source_label=(
-            "synthetic sample snapshots"
-            if source == "sample"
-            else "canonical Jira MCP export"
-        ),
+        source_label=source_label,
     )
     return ReportRun(
         project_key=project_key,
@@ -365,7 +451,7 @@ def run_report(
 def build_argument_parser() -> argparse.ArgumentParser:
     """Create the command-line argument parser."""
     parser = argparse.ArgumentParser(
-        description="Generate a read-only Jira sprint intelligence report."
+        description="Generate a read-only Jira Scrum or Kanban intelligence report."
     )
     parser.add_argument(
         "--source",
@@ -380,6 +466,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sprint",
         help="Sprint ID or exact sprint name; required when data has multiple sprints.",
+    )
+    parser.add_argument(
+        "--from", dest="from_date", help="Kanban reporting start date (YYYY-MM-DD, inclusive UTC)"
+    )
+    parser.add_argument(
+        "--to", dest="to_date", help="Kanban reporting end date (YYYY-MM-DD, inclusive UTC)"
     )
     parser.add_argument(
         "--config",
@@ -420,6 +512,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             config_path=args.config,
             jira_data=args.jira_data,
             output_path=args.output,
+            from_date=args.from_date, to_date=args.to_date,
         )
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -427,6 +520,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             traceback.print_exc()
         return 2
 
+    if run.board_type == "kanban":
+        print(
+            f"Report generated: {run.output_path}\n"
+            f"Project: {run.project_key} | Kanban | {run.period_start} to {run.period_end} (UTC)\n"
+            f"Snapshot issues: {run.issue_count} | WIP: {run.wip_count} | "
+            f"Known completions in period: {run.completed_in_period} | "
+            f"Data-quality warnings: {len(run.warnings)}"
+        )
+        return 0
     print(
         f"Report generated: {run.output_path}\n"
         f"Project: {run.project_key} | Sprint: {run.sprint_name}\n"

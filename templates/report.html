@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sprint intelligence report &mdash; {{ sprint_title }}</title>
+  <title>{% if kanban %}Agile intelligence report{% else %}Sprint intelligence report{% endif %} &mdash; {{ sprint_title }}</title>
   <style>
     :root {
       color-scheme: light;
@@ -137,11 +137,11 @@
 </head>
 <body>
   <header class="masthead">
-    <p class="eyebrow">Sprint intelligence</p>
+    <p class="eyebrow">{% if kanban %}Agile intelligence · Kanban{% else %}Sprint intelligence{% endif %}</p>
     <h1>{{ sprint_title }}</h1>
     <p class="scope">
       {% if project_keys %}Project{{ "s" if project_keys|length != 1 else "" }}: {{ project_keys|join(", ") }}{% else %}Project not specified{% endif %}
-      {% if sprint_names|length > 1 %} &middot; {{ sprint_names|join(", ") }}{% endif %}
+      {% if not kanban and sprint_names|length > 1 %} &middot; {{ sprint_names|join(", ") }}{% endif %}
     </p>
     {% if metadata %}
     <p class="metadata">{% for item in metadata %}{% if not loop.first %}&middot; {% endif %}{{ item }}{% endfor %}</p>
@@ -153,7 +153,7 @@
     <section aria-labelledby="summary-heading">
       <div class="section-heading">
         <h2 id="summary-heading">Executive summary</h2>
-        <p class="section-note">Based only on supplied sprint data</p>
+        <p class="section-note">Based only on supplied {% if kanban %}board snapshot{% else %}sprint data{% endif %}</p>
       </div>
       <div class="panel summary-grid">
         {% for section in executive_sections %}
@@ -172,7 +172,7 @@
     </section>
     {% endif %}
 
-    <section aria-label="Sprint key performance indicators">
+    <section aria-label="{% if kanban %}Kanban{% else %}Sprint{% endif %} key performance indicators">
       <div class="kpi-grid">
         {% for kpi in kpis %}
         <article class="card kpi-card">
@@ -181,7 +181,7 @@
         </article>
         {% endfor %}
       </div>
-      <p class="card kpi-note-panel">{{ point_coverage }}. Story-point totals include only valid estimates.</p>
+      <p class="card kpi-note-panel">{{ point_coverage }}{% if not kanban %}. Story-point totals include only valid estimates.{% endif %}</p>
     </section>
 
     <div class="content-grid">
@@ -202,7 +202,7 @@
             </div>
             {% endfor %}
           {% else %}
-            <p class="empty-state">No issues were supplied for this sprint.</p>
+            <p class="empty-state">No issues were supplied for this {% if kanban %}board{% else %}sprint{% endif %}.</p>
           {% endif %}
         </div>
       </section>
@@ -210,7 +210,7 @@
       <section aria-labelledby="team-heading">
         <div class="section-heading">
           <h2 id="team-heading">Assignee workload</h2>
-          <p class="section-note">Issues grouped by Jira assignee; not team membership</p>
+          <p class="section-note">Issues grouped by Jira assignee; not team membership{% if kanban %} (snapshot){% endif %}</p>
         </div>
         <div class="panel table-wrap">
           {% if team_rows %}
@@ -220,8 +220,8 @@
                 <th scope="col">Assignee</th>
                 <th scope="col" class="numeric">Issues</th>
                 <th scope="col" class="numeric">Completed</th>
-                <th scope="col" class="numeric">Known points</th>
-                <th scope="col" class="numeric">Estimates</th>
+                {% if not kanban %}<th scope="col" class="numeric">Known points</th>
+                <th scope="col" class="numeric">Estimates</th>{% endif %}
               </tr>
             </thead>
             <tbody>
@@ -229,9 +229,9 @@
               <tr>
                 <td>{{ row.assignee }}</td>
                 <td class="numeric">{{ row.issue_count }}</td>
-                <td class="numeric">{{ row.completed_count }} ({{ row.completion_percentage }}%)</td>
-                <td class="numeric">{% if row.points_issue_count %}{{ row.story_points|round(2) }}{% else %}Unavailable{% endif %}</td>
-                <td class="numeric">{{ row.points_issue_count }} of {{ row.issue_count }}</td>
+                <td class="numeric">{{ row.completed_count }}{% if not kanban %} ({{ row.completion_percentage }}%){% endif %}</td>
+                {% if not kanban %}<td class="numeric">{% if row.points_issue_count %}{{ row.story_points|round(2) }}{% else %}Unavailable{% endif %}</td>
+                <td class="numeric">{{ row.points_issue_count }} of {{ row.issue_count }}</td>{% endif %}
               </tr>
               {% endfor %}
             </tbody>
@@ -268,6 +268,7 @@
         </div>
       </section>
 
+      {% if not kanban %}
       <section aria-labelledby="carryover-heading">
         <div class="section-heading">
           <h2 id="carryover-heading">Carryover</h2>
@@ -291,6 +292,7 @@
           {% endif %}
         </div>
       </section>
+      {% endif %}
     </div>
 
     <section aria-labelledby="quality-heading">

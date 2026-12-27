@@ -4,7 +4,8 @@ import math
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from .data_processor import normalize_status
+from .common_metrics import calculate_common_metrics, status_keys
+from .data_processor import status_key
 
 
 def _story_points(issue: Mapping[str, Any]) -> int | float | None:
@@ -38,6 +39,7 @@ def _is_carryover(issue: Mapping[str, Any]) -> bool:
 def calculate_sprint_metrics(
     issues: Sequence[Mapping[str, Any]],
     completed_statuses: Collection[str] = ("Done",),
+    blocked_statuses: Collection[str] = ("Blocked",),
 ) -> dict[str, int | float]:
     """Calculate metrics for one sprint's normalized issues.
 
@@ -46,20 +48,13 @@ def calculate_sprint_metrics(
     Completion percentage is rounded to two decimal places and is zero for an
     empty issue list.
     """
-    completed_status_set = {
-        normalize_status(status)[0].casefold()
-        for status in completed_statuses
-        if isinstance(status, str) and status.strip()
-    }
-
+    completed_status_set = status_keys(completed_statuses)
+    common = calculate_common_metrics(issues, completed_statuses, blocked_statuses)
     completed_issues = [
-        issue
-        for issue in issues
-        if isinstance(issue.get("status"), str)
-        and issue["status"].strip().casefold() in completed_status_set
+        issue for issue in issues if status_key(issue.get("status")) in completed_status_set
     ]
-    total_issue_count = len(issues)
-    completed_issue_count = len(completed_issues)
+    total_issue_count = common["total_issue_count"]
+    completed_issue_count = common["completed_issue_count"]
     estimated_points = [_story_points(issue) for issue in issues]
     completed_estimated_points = [
         _story_points(issue) for issue in completed_issues
@@ -70,8 +65,7 @@ def calculate_sprint_metrics(
     ]
 
     return {
-        "total_issue_count": total_issue_count,
-        "completed_issue_count": completed_issue_count,
+        **common,
         "completion_percentage": (
             round(completed_issue_count / total_issue_count * 100, 2)
             if total_issue_count
@@ -86,17 +80,4 @@ def calculate_sprint_metrics(
             completed_issue_count - len(known_completed_points)
         ),
         "carryover_count": sum(_is_carryover(issue) for issue in issues),
-        "blocked_issue_count": sum(
-            isinstance(issue.get("status"), str)
-            and issue["status"].strip().casefold() == "blocked"
-            for issue in issues
-        ),
-        "unassigned_issue_count": sum(
-            issue.get("assignee") is None
-            or (
-                isinstance(issue.get("assignee"), str)
-                and not issue["assignee"].strip()
-            )
-            for issue in issues
-        ),
     }

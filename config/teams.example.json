@@ -18,6 +18,27 @@
         "Done",
         "Closed"
       ]
+    },
+    {
+      "name": "Flow Team",
+      "project_key": "FLOW",
+      "board_type": "kanban",
+      "completed_statuses": [
+        "Done",
+        "Released"
+      ],
+      "wip_statuses": [
+        "In Progress",
+        "Code Review",
+        "Blocked"
+      ],
+      "backlog_statuses": [
+        "Ready",
+        "To Do"
+      ],
+      "blocked_statuses": [
+        "Blocked"
+      ]
     }
   ]
 }
