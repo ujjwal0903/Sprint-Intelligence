@@ -1,21 +1,28 @@
 """Command-line entry point for Jira Sprint Intelligence reports."""
 
 import argparse
+import shutil
+from tempfile import TemporaryDirectory
 import json
 import sys
 import traceback
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
 
 from sprint_agent.common_metrics import status_keys
+from sprint_agent.archive import catalogue, new_run, save
+from sprint_agent.board import import_board
+from sprint_agent.comparison import write_comparison
+from sprint_agent.forecast import forecast_demo
 from sprint_agent.data_processor import process_issues, sprint_identity
 from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
 from sprint_agent.metrics import calculate_sprint_metrics
 from sprint_agent.history import HistoryUnavailable, check_snapshot_coverage, load_history
+from sprint_agent.health import assess, lifecycle_evidence
 from sprint_agent.historical_metrics import kanban_history, scrum_history
 from sprint_agent.kanban_metrics import calculate_kanban_metrics, generate_kanban_insights
 from sprint_agent.report_generator import generate_report
@@ -47,6 +54,7 @@ class ReportRun:
     wip_count: int | None = None
     completed_in_period: int | None = None
     historical_metrics: dict[str, Any] | None = None
+    health: dict[str, Any] | None = None
 
 
 def load_team_config(path: str | Path) -> list[dict[str, Any]]:
@@ -111,6 +119,8 @@ def load_team_config(path: str | Path) -> list[dict[str, Any]]:
             return [value.strip() for value in values]
 
         normalized_team["blocked_statuses"] = configured_status_list("blocked_statuses", ["Blocked"])
+        if "board_statuses" in team:
+            normalized_team["board_statuses"] = configured_status_list("board_statuses")
         aliases = normalized_team["board_type"] == "scrum"
         done = status_keys(normalized_team["completed_statuses"], normalize_aliases=aliases)
         if done & status_keys(normalized_team["blocked_statuses"], normalize_aliases=aliases):
@@ -323,6 +333,8 @@ def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
         check_snapshot_coverage(history, issues)
         if team["board_type"] == "scrum":
             metrics = scrum_history(history, sprint_id, team["completed_statuses"])
+            metrics["health_evidence"] = lifecycle_evidence(
+                history, metrics["selected"], issues, team["completed_statuses"])
         else:
             if end == date.max:
                 raise HistoryUnavailable("The UTC cutoff of this reporting period cannot be represented.")
@@ -347,6 +359,7 @@ def run_report(
     history_data: str | Path | None = None,
     include_charts: bool = True,
     use_history: bool = True,
+    sprint_state: str | None = None,
 ) -> ReportRun:
     """Load, filter, normalize, measure, and render one sprint report."""
     if source == "sample":
@@ -447,7 +460,7 @@ def run_report(
     )
     warnings.extend(sprint_warnings)
     issues, processing_warnings = process_issues(
-        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses]
+        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses, *team.get("board_statuses", [])]
     )
     warnings.extend(processing_warnings)
     historical, history_notice = _historical_metrics(history_path, team, issues, warnings, sprint_id=sprint_id)
@@ -460,6 +473,9 @@ def run_report(
         warnings.append("No valid issues were retrieved for the selected sprint.")
 
     metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses)
+    health = assess(issues, team, historical and historical["health_evidence"], sprint_state)
+    if historical and historical["health_evidence"] is None:
+        health["note"] = "Snapshot membership or status differs from history. Delivery health withheld."
     executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses)
     destination = generate_report(
         issues,
@@ -471,6 +487,8 @@ def run_report(
         project_key=project_key,
         sprint_name=sprint_name,
         sprint_id=sprint_id,
+        sprint_state=sprint_state,
+        health=health,
         executive_summary=executive_summary,
         source_label=source_label,
         historical=historical, history_notice=history_notice, include_charts=include_charts,
@@ -484,6 +502,7 @@ def run_report(
         output_path=destination,
         warnings=tuple(warnings),
         historical_metrics=historical,
+        health=health,
     )
 
 
@@ -529,11 +548,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
                         help="Canonical lifecycle JSON export (sample mode defaults to bundled synthetic history)")
     parser.add_argument("--no-history", action="store_true", help="Generate snapshot-only analytics")
     parser.add_argument("--no-charts", action="store_true", help="Generate a lightweight report without Plotly figures")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--forecast-demo", action="store_true", help="Try capacity planning with synthetic history")
+    modes.add_argument("--compare", action="store_true", help="Compare closed Scrum sprints in a history export")
+    modes.add_argument("--board-export", type=Path, help="Import authorized MCP board evidence and report every sprint")
+    modes.add_argument("--library", action="store_true", help="Rebuild the local report library")
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT_PATH,
-        help="HTML report output path (default: output/sprint-report.html).",
+        help="Optional extra HTML copy. Existing files are preserved.",
     )
     parser.add_argument(
         "--verbose",
@@ -543,21 +566,93 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def archived_report(args, folder):
+    config = folder / "teams.json"
+    shutil.copyfile(args.config, config)
+    issues = folder / "issues.json"
+    if args.source == "jira":
+        if args.jira_data is None:
+            raise ValueError("--jira-data is required for Jira")
+        if args.jira_data == "-":
+            issues.write_text(sys.stdin.read(), encoding="utf-8")
+        else:
+            shutil.copyfile(args.jira_data, issues)
+    else:
+        shutil.copyfile(DEFAULT_SAMPLE_PATH, issues)
+    history = args.history_data
+    if not args.no_history and history is None and args.source == "sample":
+        history = DEFAULT_HISTORY_PATH
+    if history:
+        shutil.copyfile(history, folder / "history.json")
+        history = folder / "history.json"
+    save(folder / "request.json", dict(source=args.source, project=args.project, sprint=args.sprint,
+                                      start=args.from_date, end=args.to_date, charts=not args.no_charts))
+    run = run_report(source=args.source, project=args.project, sprint=args.sprint, config_path=config,
+                     jira_data=issues if args.source == "jira" else None, output_path=folder / "report.html",
+                     from_date=args.from_date, to_date=args.to_date, history_data=history,
+                     include_charts=not args.no_charts, use_history=not args.no_history)
+    return run
+
+
+def publish_copy(run, args):
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with args.output.open("xb") as stream:
+                stream.write(run.output_path.read_bytes())
+        except FileExistsError:
+            print(f"Preserved existing file {args.output}. New report is in the archive.")
+
+
+def compare_history(args, root):
+    if not args.project or args.no_history or args.sprint or args.from_date or args.to_date:
+        raise ValueError("--compare requires --project and history covering multiple Scrum sprints")
+    if args.source == "jira" and not args.history_data:
+        raise ValueError("Jira comparisons require --history-data")
+    if args.output or args.jira_data:
+        raise ValueError("--compare uses --history-data and writes a new report in the archive")
+    team = next((t for t in load_team_config(args.config)
+                 if t["project_key"].casefold() == args.project.casefold()), None)
+    if not team or team["board_type"] != "scrum":
+        raise ValueError("Select a configured Scrum project")
+    source = args.history_data or DEFAULT_HISTORY_PATH
+    history = load_history(source, team["project_key"], "scrum")
+    if sum(s.closed for s in history.sprints) < 2:
+        raise ValueError("Comparison requires at least two closed sprints")
+    folder = new_run(root)
+    shutil.copyfile(source, folder / "history.json")
+    shutil.copyfile(args.config, folder / "teams.json")
+    save(folder / "request.json", dict(source=args.source, project=team["project_key"], comparison=True))
+    return write_comparison(folder, history, team["completed_statuses"], not args.no_charts)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+    if not (sys.argv[1:] if argv is None else argv):
+        args.library = True
     try:
-        run = run_report(
-            source=args.source,
-            project=args.project,
-            sprint=args.sprint,
-            config_path=args.config,
-            jira_data=args.jira_data,
-            output_path=args.output,
-            from_date=args.from_date, to_date=args.to_date,
-            history_data=args.history_data, include_charts=not args.no_charts, use_history=not args.no_history,
-        )
+        root = Path.cwd()
+        if args.forecast_demo:
+            print(f"Synthetic planner: {forecast_demo(root, not args.no_charts)}")
+        elif args.compare:
+            print(f"Comparison: {compare_history(args, root)}")
+        elif args.board_export:
+            print(f"Board archive: {import_board(args.board_export, root, not args.no_charts)}")
+        elif not args.library:
+            private = root / "data/private"
+            private.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=private) as temp:
+                run = archived_report(args, Path(temp))
+                folder = new_run(root)
+                for path in Path(temp).iterdir():
+                    path.rename(folder / path.name)
+                run = replace(run, output_path=folder / run.output_path.name)
+        print(f"Report library: {catalogue(root)}")
+        if args.board_export or args.library or args.compare or args.forecast_demo:
+            return 0
+        publish_copy(run, args)
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         if args.verbose:

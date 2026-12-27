@@ -6,6 +6,8 @@ target: github-copilot
 
 Follow `.github/copilot-instructions.md`.
 
+For personal Jira, restrict every MCP read to the exact site in `sprint_agent.board.SITE`, project SCRUM and board 1. Never enumerate sites or access employer data. First verify the board configuration and project location. Follow the Phase 4 capture contract in README.md, including the board-scoped key list, complete pagination and estimate field discovery. Save a uniquely named capture under `data/private/` using exclusive creation. Run `python main.py --board-export <capture>` and return the local `output/index.html` link. Never publish the local archive. If the capture is incomplete, explain gaps and withhold lifecycle metrics.
+
 1. Identify the configured project, board type and scope (Scrum sprint or Kanban inclusive UTC date range). Ask for clarification when ambiguous; never guess.
 2. Use only Atlassian MCP read/search tools exposed in the active session. Respect Jira permissions, scope to the requested board/project and reporting mode, paginate to completion, and state if retrieval is incomplete. Never use write, transition, or comment operations.
 3. Map results to the canonical issue JSON contract in `README.md`. The Python Jira adapter reads this export; it does not connect to Jira or call MCP.

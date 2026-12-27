@@ -24,6 +24,7 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
     if cutoff < window.start:
         raise HistoryUnavailable("Selected sprint has not begun in the supplied history.")
     initial, final, delivered, planned_delivered = [], [], [], 0
+    planned_keys, delivered_keys, unfinished_keys = [], [], []
     added = removed = estimate_changes = 0
     initial_done = 0
     deltas: dict[datetime, list[int]] = defaultdict(lambda: [0, 0])
@@ -31,6 +32,7 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         before = issue.at(window.start)
         is_planned = _member(before, window.id)
         if is_planned:
+            planned_keys.append(issue.key)
             initial.append(before)
             initial_done += is_done(before, done, aliases=True)
         previous = before
@@ -61,9 +63,12 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         after = issue.at(cutoff)
         if _member(after, window.id):
             final.append(after)
+            if not is_done(after, done, aliases=True):
+                unfinished_keys.append(issue.key)
             # Exclude items already Done before this sprint unless re-completed within it.
             if is_done(after, done, aliases=True) and finished_in_sprint and last_done and window.start < last_done <= cutoff:
                 delivered.append(after)
+                delivered_keys.append(issue.key)
                 planned_delivered += int(is_planned)
 
     scope, completed = len(initial), initial_done
@@ -83,6 +88,8 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         "closed": window.closed,
         "cutoff": cutoff.isoformat(),
         "planned_issues": len(initial), "final_scope": len(final),
+        "planned_keys": planned_keys, "delivered_keys": delivered_keys, "unfinished_keys": unfinished_keys,
+        "final_estimated": _known_points(final)[1],
         "delivered_issues": len(delivered), "planned_delivered": planned_delivered,
         "planned_known_points": planned_points, "planned_estimated": planned_estimated,
         "delivered_known_points": delivered_points, "delivered_estimated": delivered_estimated,

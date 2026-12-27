@@ -27,7 +27,7 @@ def build_demo(output: Path) -> Path:
                 source="sample", project=project, from_date="2026-12-01", to_date="2026-12-14",
                 config_path=DEFAULT_CONFIG_PATH, output_path=output / filename,
             )
-            kanban_groups.append({"name": team["name"], "project": project, "filename": filename, "run": report})
+            kanban_groups.append({"name": team["name"], "project": project, "filename": report.output_path.name, "run": report})
             continue
         project_records = [record for record in records if record["project_key"] == project]
         identities = {sprint_identity(record) for record in project_records}
@@ -41,7 +41,7 @@ def build_demo(output: Path) -> Path:
                 source="sample", project=project, sprint=sprint_id,
                 config_path=DEFAULT_CONFIG_PATH, output_path=output / filename,
             )
-            snapshots.append({"run": report, "id": sprint_id, "filename": filename})
+            snapshots.append({"run": report, "id": sprint_id, "filename": report.output_path.name})
         carried = []
         for issue in normalized:
             origin = issue.get("carried_over_from_sprint_id")
