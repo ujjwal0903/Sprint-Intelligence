@@ -106,6 +106,9 @@ def generate_report(
     board_type: str = "scrum",
     period_label: str | None = None,
     blocked_statuses: Collection[str] = ("Blocked",),
+    historical: Mapping[str, Any] | None = None,
+    history_notice: str | None = None,
+    include_charts: bool = False,
 ) -> Path:
     """Render a local, self-contained HTML report and return its output path.
 
@@ -337,9 +340,19 @@ def generate_report(
         lstrip_blocks=True,
     )
     template = environment.get_template("report.html")
+    chart_divs = []
+    if include_charts:
+        from .charts import kanban_figures, render_figures, scrum_figures, snapshot_figures
+        figures = snapshot_figures(issues)
+        if historical is not None:
+            figures += kanban_figures(historical) if kanban else scrum_figures(historical)
+        chart_divs = render_figures(figures)
     html = template.render(
         sprint_title=sprint_title,
         kanban=kanban,
+        historical=historical,
+        history_notice=history_notice,
+        chart_divs=chart_divs,
         sprint_names=sprint_names,
         project_keys=project_keys,
         kpis=kpis,

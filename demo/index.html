@@ -38,7 +38,7 @@
   </nav>
 </header>
 <main>
-  <aside class="notice"><strong>Sample mode only.</strong> Everything below is generated from fictional Jira issue snapshots by the project's Python reporting engine. No Jira data, API keys or AI calls are used. Completion is a snapshot metric, not historical commitment accuracy.</aside>
+  <aside class="notice"><strong>Sample mode only.</strong> Everything below is generated from fictional Jira issue snapshots by the project's Python reporting engine. No Jira data, API keys or AI calls are used. The overview shows snapshot metrics. Orbit and Flow detail reports also include synthetic lifecycle evidence and interactive charts; Nova deliberately demonstrates the history-unavailable fallback.</aside>
   {% for group in groups %}
   <section id="{{ group.project|lower }}" aria-labelledby="{{ group.project|lower }}-title">
     <h2 id="{{ group.project|lower }}-title">{{ group.name }} <span class="id">({{ group.project }})</span></h2>

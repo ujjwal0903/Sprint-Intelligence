@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "Jinja2>=3.1,<4",
+    "plotly>=6,<8",
 ]
 
 [project.optional-dependencies]
@@ -25,5 +26,5 @@ where = ["src"]
 
 [tool.setuptools.data-files]
 "share/sprint-intelligence/config" = ["config/teams.example.json"]
-"share/sprint-intelligence/data/sample" = ["data/sample/issues.json"]
+"share/sprint-intelligence/data/sample" = ["data/sample/issues.json", "data/sample/history.json"]
 "share/sprint-intelligence/templates" = ["templates/report.html"]

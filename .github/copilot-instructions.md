@@ -38,3 +38,9 @@ Build a reliable AI-assisted Jira Scrum and Kanban reporting system.
 - Use the LLM only for interpretation and executive summaries.
 - Clearly label data-quality warnings.
 - Generate a self-contained HTML report.
+
+## Lifecycle metrics and charts
+
+- Use the separate versioned lifecycle contract in README.md; do not treat current Jira fields as event history.
+- Require explicit completeness and paginate relevant history, initial states and sprint membership. If not verified, produce a snapshot-only report.
+- Historical calculations belong in Python; Plotly only visualizes the resulting series. Preserve snapshot fallback, tests and offline HTML.
