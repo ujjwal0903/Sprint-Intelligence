@@ -178,7 +178,7 @@ def import_board(source: Path, root: Path, charts=True):
         run = run_report(source="jira", project="SCRUM", sprint=str(sid), config_path=folder / "teams.json",
                          jira_data=folder / "issues.json", include_charts=charts, use_history=not future,
                          history_data=None if future else folder / "history.json",
-                         output_path=folder / f"{sprint['state']}-{sid}.html")
+                         sprint_state=sprint["state"], output_path=folder / f"{sprint['state']}-{sid}.html")
         if not future:
             require(run.historical_metrics and run.historical_metrics["selected"]["final_scope"] == run.issue_count,
                     "Snapshot and lifecycle scope disagree")

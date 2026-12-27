@@ -8,7 +8,7 @@
     :root {
       color-scheme: light;
       --ink: #1d2738;
-      --muted: #647087;
+      --muted: #50637a;
       --line: #e3e8f0;
       --paper: #ffffff;
       --canvas: #f3f5f9;
@@ -32,13 +32,13 @@
 
     .masthead {
       padding: 34px max(24px, calc((100% - 1180px) / 2));
-      background: var(--navy);
+      background: radial-gradient(ellipse at top right,#17545c,transparent 60%),#10253d;
       color: #fff;
     }
 
     .eyebrow {
       margin: 0 0 6px;
-      color: #aebbd1;
+      color: #78e1cd;
       font-size: 12px;
       font-weight: 700;
       letter-spacing: .12em;
@@ -63,7 +63,7 @@
 
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
     }
 
@@ -78,7 +78,25 @@
     .kpi-label { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
     .kpi-value { margin: 8px 0 0; font-size: 27px; font-weight: 700; letter-spacing: -.03em; }
     .kpi-note { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
-    .content-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .content-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+    .content-grid section { min-width: 0; }
+    .masthead, main { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .masthead { padding-inline: max(24px, calc((100% - 1132px) / 2)); }
+    nav { display:flex; gap:8px; flex-wrap:wrap; margin-top:22px; }
+    nav a { font-size:13px; text-decoration:none; color:white; background:#ffffff12;
+      padding:7px 13px; border:1px solid #ffffff40; border-radius:8px; }
+    nav a:hover, nav a:focus { background:#def8f1; color:#093c3b; }
+    h2 { scroll-margin-top:16px; }
+    main > section:first-child { margin-top:0; }
+    .kpi-card { border-top:3px solid #a8c3d6; min-height:100px; }
+    .kpi-card:nth-child(2),.kpi-card:nth-child(3) { border-top-color:#118574; background:#f5fffc; }
+    .kpi-card:nth-child(2) .kpi-value,.kpi-card:nth-child(3) .kpi-value { color:#076655; }
+    .summary-item { padding:10px; border-left:3px solid #dbe5ed; }
+    .summary-item:first-child { border-color:#118574; }
+    summary { cursor:pointer; font-weight:600; color:#704906; }
+    details[open] summary { margin-bottom:16px; }
+    .section-heading { flex-wrap:wrap; gap:6px; }
+    @media print { nav {display:none} .kpi-card,.summary-item,.issue-item {break-inside:avoid} }
     .panel { padding: 20px; }
     .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .summary-item h3 { margin: 0 0 6px; font-size: 14px; }
@@ -140,19 +158,42 @@
 </head>
 <body>
   <header class="masthead">
-    <p class="eyebrow">{% if kanban %}Agile intelligence · Kanban{% else %}Sprint intelligence{% endif %}</p>
+    <p class="eyebrow">{% if kanban %}Agile intelligence · Kanban{% else %}Sprint intelligence{% endif %}{% if sprint_state %} · {{ "Planning" if sprint_state == "future" else sprint_state|title }}{% endif %}</p>
     <h1>{{ sprint_title }}</h1>
+    {% if not metadata or project_keys|length > 1 %}
     <p class="scope">
       {% if project_keys %}Project{{ "s" if project_keys|length != 1 else "" }}: {{ project_keys|join(", ") }}{% else %}Project not specified{% endif %}
       {% if not kanban and sprint_names|length > 1 %} &middot; {{ sprint_names|join(", ") }}{% endif %}
     </p>
-    {% if metadata %}
-    <p class="metadata">{% for item in metadata %}{% if not loop.first %}&middot; {% endif %}{{ item }}{% endfor %}</p>
     {% endif %}
+    {% if metadata %}
+    <p class="metadata">{{ metadata|join(" · ") }}</p>
+    {% endif %}
+    <nav aria-label="Report sections">
+      {% if sprint_state %}<a href="../../../../output/index.html">← Report library</a>{% endif %}
+      {% if executive_sections and sprint_state != "future" %}<a href="#summary-heading">Summary</a>{% endif %}
+      <a href="#status-heading">Workload</a>
+      <a href="#blockers-heading">Blockers</a>
+      {% if historical %}<a href="#historical-heading">Lifecycle</a>{% endif %}
+      {% if chart_divs %}<a href="#charts-heading">Charts</a>{% endif %}
+      <a href="#quality-heading">Data quality ({{ data_quality_warnings|length }})</a>
+    </nav>
   </header>
 
   <main>
-    {% if executive_sections %}
+    <section aria-label="{% if kanban %}Kanban{% else %}Sprint{% endif %} key performance indicators">
+      <div class="kpi-grid">
+        {% for kpi in kpis if sprint_state != "future" or kpi.label in ["Issues","Known story points","Carryover","Unassigned"] %}
+        <article class="card kpi-card">
+          <p class="kpi-label">{{ kpi.label }}</p>
+          <p class="kpi-value">{{ kpi.value }}</p>
+        </article>
+        {% endfor %}
+      </div>
+      <p class="card kpi-note-panel">{{ point_coverage }}{% if not kanban %}. Story-point totals include only valid estimates.{% endif %}</p>
+    </section>
+
+    {% if executive_sections and sprint_state != "future" %}
     <section aria-labelledby="summary-heading">
       <div class="section-heading">
         <h2 id="summary-heading">Executive summary</h2>
@@ -174,18 +215,6 @@
       </div>
     </section>
     {% endif %}
-
-    <section aria-label="{% if kanban %}Kanban{% else %}Sprint{% endif %} key performance indicators">
-      <div class="kpi-grid">
-        {% for kpi in kpis %}
-        <article class="card kpi-card">
-          <p class="kpi-label">{{ kpi.label }}</p>
-          <p class="kpi-value">{{ kpi.value }}</p>
-        </article>
-        {% endfor %}
-      </div>
-      <p class="card kpi-note-panel">{{ point_coverage }}{% if not kanban %}. Story-point totals include only valid estimates.{% endif %}</p>
-    </section>
 
     <div class="content-grid">
       <section aria-labelledby="status-heading">
@@ -368,11 +397,13 @@
       </div>
       <div class="panel warning-panel">
         {% if data_quality_warnings %}
+        <details><summary>Review {{ data_quality_warnings|length }} data quality warnings</summary>
         <ul class="warning-list">
           {% for warning in data_quality_warnings %}
           <li class="warning-item">{{ warning }}</li>
           {% endfor %}
         </ul>
+        </details>
         {% else %}
         <p class="empty-state">No data-quality warnings.</p>
         {% endif %}

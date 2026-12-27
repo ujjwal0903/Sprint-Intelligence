@@ -44,6 +44,7 @@ def test_close_and_repeat(tmp_path):
     page = catalogue(tmp_path).read_text(encoding="utf-8")
     assert page.count("closed-10.html\"") == 2
     assert "Sprint reports · 1" in page and "Older sprint versions (1)" in page
+    assert "0 / 1</em> issues completed" in page and "0 known points" in page
     assert page.index(second.name) < page.index("<details>") < page.index(first.name)
 
 

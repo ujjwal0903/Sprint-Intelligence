@@ -109,6 +109,7 @@ def generate_report(
     historical: Mapping[str, Any] | None = None,
     history_notice: str | None = None,
     include_charts: bool = False,
+    sprint_state: str | None = None,
 ) -> Path:
     """Render a local, self-contained HTML report and return its output path.
 
@@ -349,6 +350,7 @@ def generate_report(
         chart_divs = render_figures(figures)
     html = template.render(
         sprint_title=sprint_title,
+        sprint_state=sprint_state,
         kanban=kanban,
         historical=historical,
         history_notice=history_notice,

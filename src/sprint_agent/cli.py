@@ -353,6 +353,7 @@ def run_report(
     history_data: str | Path | None = None,
     include_charts: bool = True,
     use_history: bool = True,
+    sprint_state: str | None = None,
 ) -> ReportRun:
     """Load, filter, normalize, measure, and render one sprint report."""
     if source == "sample":
@@ -477,6 +478,7 @@ def run_report(
         project_key=project_key,
         sprint_name=sprint_name,
         sprint_id=sprint_id,
+        sprint_state=sprint_state,
         executive_summary=executive_summary,
         source_label=source_label,
         historical=historical, history_notice=history_notice, include_charts=include_charts,
