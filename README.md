@@ -6,9 +6,22 @@ Sprint Intelligence turns authorized Jira Scrum and Kanban issue snapshots into 
 
 [Open the synthetic demo](https://ujjwal0903.github.io/Sprint-Intelligence/) | [Build locally](#portfolio-demo)
 
+## Phase 5C capacity planning
+
+Board imports and successful `--compare` runs archive `forecast.html` and `forecast.json` alongside the inputs. Open **Capacity planning** from [the local report library](output/index.html) or a new comparison. To try the planner with ten synthetic two-week sprints, run `python main.py --forecast-demo`. The demo has its own archive and never supplements project data.
+
+Choose issues or story points, a target, one to six full sprints and a planning threshold of 50%, 70%, 85% or 95%. The planning limit is the largest observed or simulated amount matched or exceeded at the chosen frequency. The earliest qualifying horizon estimates how many full sprints a target might take. Changing the unit resets the target. These scenarios estimate total throughput, not specific backlog items or remaining capacity in an active sprint.
+
+### Eligibility and interpretation
+
+- The planner reviews up to the latest twelve closed sprints in a single validated capture. It requires at least six, no overlap, durations of 5–31 calendar days within 25% of their median, no `[SI-TEST]` tags and at least one delivery. These are project defaults, not a statistical guarantee. Ineligible captures show the reasons and omit forecast distributions.
+- Valid zero-delivery sprints remain in the sample. Point forecasting additionally requires estimates for every delivered issue and at least one positive point total. Missing estimates never become zeroes.
+- One-sprint probabilities are empirical frequencies. Longer horizons use 10,000 cumulative Monte Carlo paths with seed 5103, independently drawing a historical total with replacement for each sprint. Each measure is evaluated separately. The downloadable JSON includes the inputs, frequencies, planning limits and 10th and 90th percentiles.
+- The percentile band describes modeled outcomes. It is not a confidence interval for the team's true capacity. More simulations cannot compensate for a small or biased history. Check for changed staffing, holidays, estimation conventions and work mix. Observed or simulated 100% success does not guarantee delivery.
+
 ## Phase 5B trends and sprint comparison
 
-Board imports automatically create a comparison when the capture contains at least two closed sprints. Open **Trends and comparisons** in [the local report library](output/index.html). Each comparison uses one capture, so repeating the same import never double-counts sprints. Prior versions remain under **Older sprint versions**.
+Board imports automatically create a comparison when the capture contains at least two closed sprints. Open **Trends and comparisons** in [the local report library](output/index.html). Each comparison uses one capture, so repeating the same import never double-counts sprints. Prior versions remain under **Older report versions**.
 
 Select two sprints, swap the baseline and comparison, and choose a metric and history range. The comparison defaults to the latest two actual closes. The chart shows all closed iterations or the latest three or six independently of the selected pair. Expand **Issue evidence** for delivered, unfinished and carried-in keys. Links to individual reports appear when they exist in the same run. JavaScript runs locally without a server. The adjacent JSON contains the complete comparison data.
 
@@ -49,7 +62,7 @@ These are heuristic thresholds, not delivery probabilities. Durations use elapse
 
 Run `python main.py` from the repository root and open [the local main page](output/index.html). The search box filters by sprint, run date or file. This command rebuilds the catalogue without contacting Jira. Run it again after manually adding reports or rebuilding the demo.
 
-Each CLI run saves its inputs and HTML in a unique timestamped directory under `data/private/runs/`. The library shows the newest board report per sprint ID and groups earlier runs under **Older sprint versions**. It also lists standalone HTML in `data/private/` and `output/`. An optional `--output` copy is created only when its destination is free. The synthetic demo has one link to `dist/index.html`. Compressed backups named `data/private/superseded-*.zip` appear under Other resources. Keep the folders together when backing up the catalogue. Git ignores the archive, so a clone cannot restore it.
+Each CLI run saves its inputs and HTML in a unique timestamped directory under `data/private/runs/`. The library shows the newest board report per sprint ID and groups earlier runs under **Older report versions**. It also lists standalone HTML in `data/private/` and `output/`. An optional `--output` copy is created only when its destination is free. The synthetic demo has one link to `dist/index.html`. Compressed backups named `data/private/superseded-*.zip` appear under Other resources. Keep the folders together when backing up the catalogue. Git ignores the archive, so a clone cannot restore it.
 
 ### Import a board capture
 

@@ -74,4 +74,5 @@ def test_offline_cli_and_repeated_comparisons(tmp_path, monkeypatch):
     assert 'id="bars"' not in runs[0].read_text(encoding="utf-8")
     assert len(json.loads(runs[0].with_suffix(".json").read_bytes())["rows"]) == 3
     page = Path("output/index.html").read_text(encoding="utf-8")
-    assert "Trends and comparisons" in page and "Older sprint versions (1)" in page
+    assert "Trends and comparisons" in page and "Older report versions (2)" in page
+    assert page.count("Forecast withheld") == 2

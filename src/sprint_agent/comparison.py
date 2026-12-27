@@ -4,6 +4,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from .archive import save
+from .forecast import write_forecast
 from .common_metrics import status_keys
 from .historical_metrics import _sprint_row
 from .history import ProjectHistory
@@ -48,9 +49,11 @@ def comparison_rows(history: ProjectHistory, completed_statuses):
     return [{**row, "start": row["start"].isoformat(), "end": row["end"].isoformat()} for row in rows]
 
 
-def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, charts=True):
+def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, charts=True, *, board=False):
     rows = comparison_rows(history, completed_statuses)
     if len(rows) < 2:
+        if board:
+            write_forecast(folder, history.project_key, rows, history.as_of.isoformat(), charts=charts)
         return None
     for row in rows:
         report = folder / f"closed-{row['id']}.html"
@@ -63,4 +66,5 @@ def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, 
     target = folder / "comparison.html"
     with target.open("x", encoding="utf-8") as stream:
         stream.write(html)
+    write_forecast(folder, history.project_key, rows, history.as_of.isoformat(), charts=charts)
     return target

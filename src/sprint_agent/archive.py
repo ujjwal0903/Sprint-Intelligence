@@ -96,11 +96,18 @@ def catalogue(root: Path) -> Path:
                         pass  # A damaged manifest must not hide a readable report.
                 detail = f"{origin} · {stamp:%Y-%m-%d %H:%M:%S} UTC<br>{escape(path.name)} · {parts[0][-8:]}"
             target = cards
-            if path.name == "comparison.html" and folder == private / "runs" and stamp:
+            if path.name in {"comparison.html", "forecast.html"} and folder == private / "runs" and stamp:
                 group = (origin, name)
                 target = previous if group in projects else comparisons
                 projects.add(group)
             preview = ""
+            if path.name == "forecast.html":
+                try:
+                    model = read(path.with_suffix(".json"))
+                    status = "Planner available" if model["ready"] else "Forecast withheld"
+                    preview = f'<span>{status} · {len(model["history"])} sprints</span>'
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
             state = "other"
             match = re.fullmatch(r"(active|closed|future)-(\d+)\.html", path.name)
             if match and folder == private / "runs" and (path.parent / "evidence.json").is_file():
@@ -126,10 +133,10 @@ def catalogue(root: Path) -> Path:
             count += len(cards)
             sections.append(f'<section><h2>{label} · {len(cards)}</h2><div>{"".join(cards)}</div></section>')
     if comparisons:
-        sections.insert(0, f'<section><h2>Trends and comparisons</h2><div>{"".join(comparisons)}</div></section>')
+        sections.insert(0, f'<section><h2>Trends and comparisons · Capacity planning</h2><div>{"".join(comparisons)}</div></section>')
         count += len(comparisons)
     if previous:
-        sections.append(f'<section><details><summary>Older sprint versions ({len(previous)})</summary>'
+        sections.append(f'<section><details><summary>Older report versions ({len(previous)})</summary>'
                         f'<div>{"".join(previous)}</div></details></section>')
     links = []
     if (root / "dist/index.html").is_file():

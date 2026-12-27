@@ -43,7 +43,8 @@ def test_close_and_repeat(tmp_path):
     assert "unrecognized status" not in (first / "closed-10.html").read_text(encoding="utf-8")
     page = catalogue(tmp_path).read_text(encoding="utf-8")
     assert page.count("closed-10.html\"") == 2
-    assert "Sprint reports · 1" in page and "Older sprint versions (1)" in page
+    assert "Sprint reports · 1" in page and "Older report versions (2)" in page
+    assert page.count("Forecast withheld") == 2
     assert "0 / 1</em> issues completed" in page and "0 known points" in page
     assert page.index(second.name) < page.index("<details>") < page.index(first.name)
 

@@ -16,6 +16,7 @@ from sprint_agent.common_metrics import status_keys
 from sprint_agent.archive import catalogue, new_run, save
 from sprint_agent.board import import_board
 from sprint_agent.comparison import write_comparison
+from sprint_agent.forecast import forecast_demo
 from sprint_agent.data_processor import process_issues, sprint_identity
 from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
@@ -548,6 +549,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-history", action="store_true", help="Generate snapshot-only analytics")
     parser.add_argument("--no-charts", action="store_true", help="Generate a lightweight report without Plotly figures")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--forecast-demo", action="store_true", help="Try capacity planning with synthetic history")
     modes.add_argument("--compare", action="store_true", help="Compare closed Scrum sprints in a history export")
     modes.add_argument("--board-export", type=Path, help="Import authorized MCP board evidence and report every sprint")
     modes.add_argument("--library", action="store_true", help="Rebuild the local report library")
@@ -632,7 +634,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.library = True
     try:
         root = Path.cwd()
-        if args.compare:
+        if args.forecast_demo:
+            print(f"Synthetic planner: {forecast_demo(root, not args.no_charts)}")
+        elif args.compare:
             print(f"Comparison: {compare_history(args, root)}")
         elif args.board_export:
             print(f"Board archive: {import_board(args.board_export, root, not args.no_charts)}")
@@ -646,7 +650,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     path.rename(folder / path.name)
                 run = replace(run, output_path=folder / run.output_path.name)
         print(f"Report library: {catalogue(root)}")
-        if args.board_export or args.library or args.compare:
+        if args.board_export or args.library or args.compare or args.forecast_demo:
             return 0
         publish_copy(run, args)
     except (OSError, ValueError) as error:
