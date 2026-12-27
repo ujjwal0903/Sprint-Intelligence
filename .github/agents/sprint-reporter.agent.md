@@ -13,3 +13,11 @@ Follow `.github/copilot-instructions.md`.
 5. Run the existing CLI with the complete canonical export, for example `python main.py --source jira --jira-data <export.json> --project <KEY> --sprint <ID> --config <teams.json>`. For Kanban use --from YYYY-MM-DD --to YYYY-MM-DD instead of --sprint. Do not retain or commit a personal Jira export unnecessarily.
 6. Python calculates metrics and generates the self-contained HTML. Do not invent missing point estimates, history, causes, or trends; distinguish unavailable data from zero.
 7. Summarize report location, applicable Scrum or Kanban metrics, blockers, assignee workload, and data-quality warnings. State historical-data limitations explicitly.
+
+## Phase 2 lifecycle export (optional)
+
+- If historical metrics are requested, first discover available read-only Jira MCP operations for full issue changelogs, board scope, and actual sprint metadata. Follow all pages, including removed/reopened issues relevant to the selected history. Do not assume the REST endpoint is available through MCP.
+- Map only complete evidence into the README's schema_version 1 project lifecycle envelope. Supply the issue's initial state at creation, timestamped changes (atomic same-time fields), explicit Scrum sprint membership and actual closed-sprint dates. Current issue state or the current Sprint field alone does not establish past state.
+- Confirm project/scope and history coverage, and mark `complete: true` only if verified. If unavailable or partial, use no history or `complete: false`; report why. Never invent start dates, commitment, transitions or estimates.
+- For an explicit canonical history file pass `--history-data <file>` together with the issue export. Python computes lifecycle metrics and renders Plotly figures locally; no model calls are needed. Review data-quality warnings and distinguish snapshot from historical metrics.
+- Keep personal Jira exports out of version control. The synthetic demo must always use bundled fixtures.

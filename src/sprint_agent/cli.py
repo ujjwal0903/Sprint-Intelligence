@@ -15,6 +15,8 @@ from sprint_agent.data_processor import process_issues, sprint_identity
 from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
 from sprint_agent.metrics import calculate_sprint_metrics
+from sprint_agent.history import HistoryUnavailable, check_snapshot_coverage, load_history
+from sprint_agent.historical_metrics import kanban_history, scrum_history
 from sprint_agent.kanban_metrics import calculate_kanban_metrics, generate_kanban_insights
 from sprint_agent.report_generator import generate_report
 from sprint_agent.resource_paths import get_resource_root
@@ -24,6 +26,7 @@ _MODULE_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = get_resource_root(__file__, _MODULE_ROOT)
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "teams.example.json"
 DEFAULT_SAMPLE_PATH = PROJECT_ROOT / "data" / "sample" / "issues.json"
+DEFAULT_HISTORY_PATH = PROJECT_ROOT / "data" / "sample" / "history.json"
 DEFAULT_OUTPUT_PATH = Path.cwd() / "output" / "sprint-report.html"
 
 
@@ -43,6 +46,7 @@ class ReportRun:
     period_end: date | None = None
     wip_count: int | None = None
     completed_in_period: int | None = None
+    historical_metrics: dict[str, Any] | None = None
 
 
 def load_team_config(path: str | Path) -> list[dict[str, Any]]:
@@ -309,6 +313,28 @@ def parse_report_date(value: str | None, flag: str) -> date:
         raise ValueError(f"{flag} must be a valid YYYY-MM-DD date") from error
 
 
+def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
+                        warnings: list[str], *, sprint_id: str | None = None,
+                        start: date | None = None, end: date | None = None) -> tuple[dict | None, str | None]:
+    if path is None:
+        return None, "No lifecycle export supplied. Historical metrics are unavailable; snapshot charts remain available."
+    try:
+        history = load_history(path, team["project_key"], team["board_type"])
+        check_snapshot_coverage(history, issues)
+        if team["board_type"] == "scrum":
+            metrics = scrum_history(history, sprint_id, team["completed_statuses"])
+        else:
+            if end == date.max:
+                raise HistoryUnavailable("The UTC cutoff of this reporting period cannot be represented.")
+            metrics = kanban_history(history, start, end, completed_statuses=team["completed_statuses"],
+                wip_statuses=team["wip_statuses"], backlog_statuses=team["backlog_statuses"])
+        metrics["export_as_of"] = history.as_of.isoformat()
+        return metrics, None
+    except HistoryUnavailable as error:
+        warnings.append(str(error))
+        return None, str(error)
+
+
 def run_report(
     source: str = "sample",
     project: str | None = None,
@@ -318,6 +344,9 @@ def run_report(
     output_path: str | Path = DEFAULT_OUTPUT_PATH,
     from_date: str | None = None,
     to_date: str | None = None,
+    history_data: str | Path | None = None,
+    include_charts: bool = True,
+    use_history: bool = True,
 ) -> ReportRun:
     """Load, filter, normalize, measure, and render one sprint report."""
     if source == "sample":
@@ -361,6 +390,9 @@ def run_report(
             f"{config_path}; add the project and its completed statuses"
         )
     team = matching_teams[0]
+    if history_data is not None and not use_history:
+        raise ValueError("--history-data cannot be combined with --no-history")
+    history_path = (history_data if history_data is not None else DEFAULT_HISTORY_PATH if source == "sample" else None) if use_history else None
     completed_statuses = team["completed_statuses"]
     blocked_statuses = team["blocked_statuses"]
     source_label = "synthetic sample snapshots" if source == "sample" else "canonical Jira MCP export"
@@ -389,12 +421,14 @@ def run_report(
         )
         if not issues:
             warnings.append("No valid issues were supplied for the selected board.")
+        historical, history_notice = _historical_metrics(history_path, team, issues, warnings, start=start, end=end)
         destination = generate_report(
             issues, metrics, data_quality_warnings=warnings, output_path=output_path,
             completed_statuses=completed_statuses, blocked_statuses=blocked_statuses,
             project_key=project_key, executive_summary=generate_kanban_insights(metrics),
             source_label=source_label, board_type="kanban",
             period_label=f"{start.isoformat()} to {end.isoformat()} (UTC, inclusive)",
+            historical=historical, history_notice=history_notice, include_charts=include_charts,
         )
         return ReportRun(
             project_key=project_key, sprint_name=None,
@@ -402,6 +436,7 @@ def run_report(
             completion_percentage=None, output_path=destination, warnings=tuple(warnings),
             board_type="kanban", period_start=start, period_end=end,
             wip_count=metrics["wip_count"], completed_in_period=metrics["completed_in_period"],
+            historical_metrics=historical,
         )
 
     if from_date is not None or to_date is not None:
@@ -415,10 +450,12 @@ def run_report(
         sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses]
     )
     warnings.extend(processing_warnings)
-    warnings.append(
-        "Historical sprint membership is limited to the supplied issue snapshots; "
-        "complete Jira sprint-change history was not retrieved."
-    )
+    historical, history_notice = _historical_metrics(history_path, team, issues, warnings, sprint_id=sprint_id)
+    if historical is None:
+        warnings.append(
+            "Historical sprint membership is limited to the supplied issue snapshots; "
+            "complete Jira sprint-change history was not retrieved."
+        )
     if not issues:
         warnings.append("No valid issues were retrieved for the selected sprint.")
 
@@ -436,6 +473,7 @@ def run_report(
         sprint_id=sprint_id,
         executive_summary=executive_summary,
         source_label=source_label,
+        historical=historical, history_notice=history_notice, include_charts=include_charts,
     )
     return ReportRun(
         project_key=project_key,
@@ -445,6 +483,7 @@ def run_report(
         completion_percentage=metrics["completion_percentage"],
         output_path=destination,
         warnings=tuple(warnings),
+        historical_metrics=historical,
     )
 
 
@@ -486,6 +525,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "MCP, or '-' to read the export from stdin."
         ),
     )
+    parser.add_argument("--history-data", type=Path,
+                        help="Canonical lifecycle JSON export (sample mode defaults to bundled synthetic history)")
+    parser.add_argument("--no-history", action="store_true", help="Generate snapshot-only analytics")
+    parser.add_argument("--no-charts", action="store_true", help="Generate a lightweight report without Plotly figures")
     parser.add_argument(
         "--output",
         type=Path,
@@ -513,6 +556,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             jira_data=args.jira_data,
             output_path=args.output,
             from_date=args.from_date, to_date=args.to_date,
+            history_data=args.history_data, include_charts=not args.no_charts, use_history=not args.no_history,
         )
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
