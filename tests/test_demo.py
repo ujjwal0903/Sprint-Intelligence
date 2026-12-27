@@ -16,7 +16,7 @@ class LocalLinks(HTMLParser):
                 self.links.append(href)
 
 
-def test_demo_generates_six_matching_reports(tmp_path):
+def test_demo_generates_scrum_and_kanban_reports(tmp_path):
     index = build_demo(tmp_path)
     html = index.read_text(encoding="utf-8")
     parser = LocalLinks()
@@ -24,9 +24,11 @@ def test_demo_generates_six_matching_reports(tmp_path):
     expected = {f"{project}-{sprint}.html"
                 for project, sprints in [("orb", (1401, 1402, 1403)), ("nova", (801, 802, 803))]
                 for sprint in sprints}
+    expected.add("flow-kanban.html")
     assert set(parser.links) == expected
-    assert len(parser.links) == 6
+    assert len(parser.links) == 7
     assert "ORB-103" in html and "ORB-107" in html
+    assert "Kanban" in html and "Known period completions" in html
     assert "Awaiting External Review" in html
     assert html.count("75%</div>") == 4
     assert html.count("50%</div>") == 2

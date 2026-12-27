@@ -9,7 +9,9 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from .data_processor import normalize_status
+from .common_metrics import status_keys
+from .data_processor import status_key
+from .kanban_metrics import generate_kanban_insights
 from .insights import generate_insights
 from .resource_paths import get_resource_root
 
@@ -101,22 +103,26 @@ def generate_report(
     sprint_id: str | None = None,
     executive_summary: Mapping[str, Any] | None = None,
     source_label: str = "supplied sprint issue data",
+    board_type: str = "scrum",
+    period_label: str | None = None,
+    blocked_statuses: Collection[str] = ("Blocked",),
 ) -> Path:
     """Render a local, self-contained HTML report and return its output path.
 
     The issue list should represent the sprint being reported. Statuses listed in
     ``completed_statuses`` are treated as completed in the assignee workload.
     """
-    completed_status_set = {
-        normalize_status(status)[0].casefold()
-        for status in completed_statuses
-        if isinstance(status, str) and status.strip()
-    }
+    if board_type not in {"scrum", "kanban"}:
+        raise ValueError(f"Unsupported board type: {board_type}")
+    kanban = board_type == "kanban"
+    completed_status_set = status_keys(completed_statuses, normalize_aliases=not kanban)
+    blocked_status_set = status_keys(blocked_statuses, normalize_aliases=not kanban)
     if executive_summary is None:
-        executive_summary = generate_insights(
-            metrics,
-            data_quality_warnings=data_quality_warnings,
-            issues=issues,
+        executive_summary = (
+            generate_kanban_insights(metrics) if kanban else generate_insights(
+                metrics, data_quality_warnings=data_quality_warnings,
+                issues=issues, blocked_statuses=blocked_statuses,
+            )
         )
 
     sprint_names = sorted(
@@ -144,7 +150,7 @@ def generate_report(
         if sprint_names
         else "Sprint report"
     )
-    sprint_title = sprint_name or inferred_sprint_title
+    sprint_title = "Kanban flow report" if kanban else sprint_name or inferred_sprint_title
     if project_key and project_key not in project_keys:
         project_keys = [project_key]
 
@@ -184,7 +190,7 @@ def generate_report(
             },
         )
         row["issue_count"] += 1
-        if _display_status(issue).casefold() in completed_status_set:
+        if status_key(issue.get("status"), normalize_aliases=not kanban) in completed_status_set:
             row["completed_count"] += 1
         points = _valid_story_points(issue)
         if points is not None:
@@ -202,9 +208,9 @@ def generate_report(
     blockers = [
         _issue_summary(issue)
         for issue in issues
-        if _display_status(issue).casefold() == "blocked"
+        if status_key(issue.get("status"), normalize_aliases=not kanban) in blocked_status_set
     ]
-    carryovers = [
+    carryovers = [] if kanban else [
         _issue_summary(issue) for issue in issues if _is_carryover(issue)
     ]
 
@@ -275,9 +281,27 @@ def generate_report(
     if missing_point_issue_count:
         point_coverage += f"; {missing_point_issue_count:g} missing or invalid"
 
+    if kanban:
+        kpis = [
+            {"label": "Snapshot issues", "value": _format_number(total_issue_count)},
+            {"label": "Work in progress", "value": _format_number(_metric_number(metrics, "wip_count"))},
+            {"label": "Backlog", "value": _format_number(_metric_number(metrics, "backlog_count"))},
+            {"label": "Completed in snapshot", "value": _format_number(completed_issue_count)},
+            {"label": "Known period completions", "value": _format_number(_metric_number(metrics, "completed_in_period"))},
+            {"label": "Blocked", "value": _format_number(_metric_number(metrics, "blocked_issue_count"))},
+            {"label": "Unassigned", "value": _format_number(_metric_number(metrics, "unassigned_issue_count"))},
+            {"label": "Unmapped status", "value": _format_number(_metric_number(metrics, "unclassified_count"))},
+        ]
+        point_coverage = (
+            f"Usable resolution dates for {_format_number(_metric_number(metrics, 'dated_completed_count'))} "
+            f"of {_format_number(completed_issue_count)} currently completed issues. "
+            "Known period completions are not full historical throughput; other KPIs describe the supplied snapshot."
+        )
+
     metadata = [
         f"Project {project_key}" if project_key else None,
-        f"Sprint ID {sprint_id}" if sprint_id else None,
+        f"Sprint ID {sprint_id}" if sprint_id and not kanban else None,
+        f"Reporting period: {period_label}" if kanban and period_label else None,
         f"Generated {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')}",
         f"Source: {source_label}",
     ]
@@ -288,6 +312,12 @@ def generate_report(
         ("potential_risks", "Potential risks"),
         ("recommended_follow_up_actions", "Recommended follow-up"),
     )
+    if kanban:
+        summary_labels = (
+            ("flow_overview", "Flow overview"),
+            ("potential_risks", "Potential risks"),
+            ("recommended_follow_up_actions", "Recommended follow-up"),
+        )
     executive_sections = []
     for key, label in summary_labels:
         content = (executive_summary or {}).get(key)
@@ -309,6 +339,7 @@ def generate_report(
     template = environment.get_template("report.html")
     html = template.render(
         sprint_title=sprint_title,
+        kanban=kanban,
         sprint_names=sprint_names,
         project_keys=project_keys,
         kpis=kpis,

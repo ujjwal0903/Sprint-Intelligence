@@ -32,9 +32,9 @@
 <header>
   <p class="eyebrow">Engineering project · Interactive portfolio demo</p>
   <h1>Sprint Intelligence</h1>
-  <p class="lede">Turn permission-scoped Jira snapshots into repeatable sprint metrics, evidence-based insights and standalone reports. Explore six fictional snapshots without credentials.</p>
+  <p class="lede">Turn permission-scoped Jira snapshots into repeatable sprint metrics, evidence-based insights and standalone reports. Explore six fictional Scrum snapshots and a Kanban board without credentials.</p>
   <nav class="nav" aria-label="Demo navigation">
-    <a class="primary" href="#orb">Orbit sprints</a><a href="#nova">Nova sprints</a><a href="#architecture">Architecture</a><a href="https://github.com/ujjwal0903/Sprint-Intelligence">Source on GitHub</a>
+    <a class="primary" href="#orb">Orbit sprints</a><a href="#nova">Nova sprints</a><a href="#flow">Kanban board</a><a href="#architecture">Architecture</a><a href="https://github.com/ujjwal0903/Sprint-Intelligence">Source on GitHub</a>
   </nav>
 </header>
 <main>
@@ -62,6 +62,18 @@
         <tbody>{% for item in group.carried %}<tr><td><span class="key">{{ item.key }}</span><br>{{ item.summary }}</td><td>{{ item.from_sprint }}<br><span class="status">{{ item.before }}</span></td><td>{{ item.to_sprint }}<br><span class="status">{{ item.after }}</span></td></tr>{% else %}<tr><td colspan="3">No matching carryover records.</td></tr>{% endfor %}</tbody>
       </table></div>
     </div>
+  </section>
+  {% endfor %}
+  {% for group in kanban_groups %}
+  <section id="{{ group.project|lower }}" aria-labelledby="{{ group.project|lower }}-title">
+    <h2 id="{{ group.project|lower }}-title">{{ group.name }} <span class="id">({{ group.project }} · Kanban)</span></h2>
+    <p class="muted">Continuous-flow reporting without required sprints or story points. Period: {{ group.run.period_start }} to {{ group.run.period_end }} (inclusive UTC).</p>
+    <div class="cards">
+      <article class="card"><h3>Snapshot issues</h3><div class="stat">{{ group.run.issue_count }}</div><div>All supplied board issues</div></article>
+      <article class="card"><h3>Work in progress</h3><div class="stat">{{ group.run.wip_count }}</div><div>Started but unfinished, using configured statuses</div></article>
+      <article class="card"><h3>Known period completions</h3><div class="stat">{{ group.run.completed_in_period }}</div><div>Currently completed issues with dated resolutions</div></article>
+    </div>
+    <a class="report-link" href="{{ group.filename }}">Explore Kanban report</a>
   </section>
   {% endfor %}
   <section id="architecture" aria-labelledby="arch-title">

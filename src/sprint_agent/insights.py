@@ -1,8 +1,11 @@
 """Evidence-based executive summaries for Jira sprint reports."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
+
+from .common_metrics import status_keys
+from .data_processor import status_key
 
 
 InsightSummary = dict[str, str | list[str]]
@@ -27,11 +30,6 @@ def _count(metrics: Mapping[str, Any], key: str) -> int | None:
     if isinstance(value, float) and not value.is_integer():
         return None
     return int(value)
-
-
-def _issue_status(issue: Mapping[str, Any]) -> str:
-    status = issue.get("status")
-    return status.strip().casefold() if isinstance(status, str) else ""
 
 
 def _issue_is_carryover(issue: Mapping[str, Any]) -> bool:
@@ -60,6 +58,7 @@ def generate_insights(
     metrics: Mapping[str, Any],
     data_quality_warnings: Sequence[str] = (),
     issues: Sequence[Mapping[str, Any]] = (),
+    blocked_statuses: Collection[str] = ("Blocked",),
 ) -> InsightSummary:
     """Create a concise, deterministic summary using only supplied evidence.
 
@@ -103,7 +102,8 @@ def generate_insights(
         sprint_progress = "Sprint progress is unavailable from the supplied metrics."
 
     blocked_count = _count(metrics, "blocked_issue_count")
-    blocked_issues = [issue for issue in issues if _issue_status(issue) == "blocked"]
+    blocked_set = status_keys(blocked_statuses)
+    blocked_issues = [issue for issue in issues if status_key(issue.get("status")) in blocked_set]
     effective_blocked_count = (
         max(blocked_count, len(blocked_issues))
         if blocked_count is not None

@@ -2,21 +2,14 @@
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
-REQUIRED_FIELDS = (
-    "key",
-    "project_key",
-    "summary",
-    "issue_type",
-    "status",
-    "sprint_id",
-    "sprint_name",
-)
+COMMON_REQUIRED_FIELDS = ("key", "project_key", "summary", "issue_type", "status")
+REQUIRED_FIELDS = (*COMMON_REQUIRED_FIELDS, "sprint_id", "sprint_name")
 
 _OPTIONAL_DEFAULTS: dict[str, Any] = {
     "priority": None,
@@ -86,7 +79,7 @@ def sprint_identity(issue: Any) -> tuple[str, str] | None:
     return canonical_id, sprint_name.strip()
 
 
-def _parse_timestamp(value: Any) -> datetime | None:
+def parse_timestamp(value: Any) -> datetime | None:
     """Parse an ISO date/time as UTC for consistent duplicate comparisons."""
     if not isinstance(value, str) or not value.strip():
         return None
@@ -99,22 +92,24 @@ def _parse_timestamp(value: Any) -> datetime | None:
     return timestamp.astimezone(timezone.utc)
 
 
-def validate_issue(issue: Any) -> list[str]:
+def validate_issue(issue: Any, board_type: str = "scrum") -> list[str]:
     """Return structural errors for an issue; nullable optional fields are allowed."""
     if not isinstance(issue, Mapping):
         return ["record must be a JSON object"]
 
     errors = []
-    missing_fields = [field for field in REQUIRED_FIELDS if field not in issue]
+    required = REQUIRED_FIELDS if board_type == "scrum" else COMMON_REQUIRED_FIELDS
+    missing_fields = [field for field in required if field not in issue]
     if missing_fields:
         errors.append(f"missing required fields: {', '.join(missing_fields)}")
 
-    for field in ("key", "project_key", "summary", "issue_type", "status", "sprint_name"):
+    text_fields = (*COMMON_REQUIRED_FIELDS, "sprint_name") if board_type == "scrum" else COMMON_REQUIRED_FIELDS
+    for field in text_fields:
         value = issue.get(field)
         if not isinstance(value, str) or not value.strip():
             errors.append(f"{field} must be a non-empty string")
 
-    if not _valid_sprint_id(issue.get("sprint_id")):
+    if board_type == "scrum" and not _valid_sprint_id(issue.get("sprint_id")):
         errors.append("sprint_id must be a positive integer or numeric string")
 
     return errors
@@ -160,7 +155,16 @@ def normalize_story_points(value: Any) -> tuple[int | float | None, str | None]:
     return number, None
 
 
-def _normalize_issue(issue: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def status_key(status: Any, *, normalize_aliases: bool = True) -> str:
+    """Canonical comparison key shared by metrics and configured workflows."""
+    if normalize_aliases:
+        return normalize_status(status)[0].casefold()
+    return " ".join(status.split()).casefold() if isinstance(status, str) and status.strip() else "unknown"
+
+
+def _normalize_issue(
+    issue: Mapping[str, Any], board_type: str, configured_statuses: Collection[str],
+) -> tuple[dict[str, Any], list[str]]:
     normalized = dict(issue)
     warnings = []
     key = normalized["key"].strip()
@@ -172,21 +176,33 @@ def _normalize_issue(issue: Mapping[str, Any]) -> tuple[dict[str, Any], list[str
             if field in {"priority", "resolution_date", "labels"}:
                 warnings.append(f"{key}: optional field '{field}' is missing")
 
-    for field in ("project_key", "summary", "issue_type", "sprint_name"):
+    text_fields = ("project_key", "summary", "issue_type")
+    if board_type == "scrum":
+        text_fields += ("sprint_name",)
+    for field in text_fields:
         normalized[field] = normalized[field].strip()
 
-    sprint_id = normalized["sprint_id"]
-    if isinstance(sprint_id, str):
-        normalized["sprint_id"] = sprint_id.strip()
+    if board_type == "scrum":
+        sprint_id = normalized["sprint_id"]
+        if isinstance(sprint_id, str):
+            normalized["sprint_id"] = sprint_id.strip()
+    else:
+        # Kanban is a continuous board; sprint metadata is not a metric input.
+        normalized.pop("sprint_id", None)
+        normalized.pop("sprint_name", None)
 
-    status, status_warning = normalize_status(normalized["status"])
+    if board_type == "scrum":
+        status, status_warning = normalize_status(normalized["status"])
+        if status_warning and status_key(status) not in configured_statuses:
+            warnings.append(f"{key}: {status_warning}")
+    else:
+        # Kanban uses the board's explicit definitions, not Scrum status aliases.
+        status = " ".join(normalized["status"].split())
     normalized["status"] = status
-    if status_warning:
-        warnings.append(f"{key}: {status_warning}")
 
     points, points_warning = normalize_story_points(normalized["story_points"])
     normalized["story_points"] = points
-    if points_warning:
+    if points_warning and board_type == "scrum":
         warnings.append(f"{key}: {points_warning}")
 
     priority = normalized["priority"]
@@ -229,7 +245,7 @@ def _normalize_issue(issue: Mapping[str, Any]) -> tuple[dict[str, Any], list[str
             if field != "resolution_date":
                 warnings.append(f"{key}: {field} is missing")
             continue
-        parsed = _parse_timestamp(value)
+        parsed = parse_timestamp(value)
         if parsed is None:
             normalized[field] = None
             warnings.append(f"{key}: invalid {field} value {value!r}; set to None")
@@ -268,9 +284,9 @@ def _snapshot_key(issue: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def deduplicate_issues(
-    issues: Sequence[dict[str, Any]],
+    issues: Sequence[dict[str, Any]], board_type: str = "scrum",
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Deduplicate within a sprint, keeping the latest valid update timestamp.
+    """Deduplicate by issue+sprint (Scrum) or by issue (Kanban).
 
     The first record wins when update timestamps are equal or both invalid.
     Records for the same issue in different sprints are distinct snapshots and
@@ -282,18 +298,19 @@ def deduplicate_issues(
 
     for issue in issues:
         issue_key = str(issue["key"]).casefold()
-        snapshot_key = _snapshot_key(issue)
-        sprint_ids_by_key.setdefault(issue_key, set()).add(snapshot_key[1])
+        snapshot_key = _snapshot_key(issue) if board_type == "scrum" else (issue_key, "")
+        if board_type == "scrum":
+            sprint_ids_by_key.setdefault(issue_key, set()).add(snapshot_key[1])
         existing = deduplicated.get(snapshot_key)
         if existing is None:
             deduplicated[snapshot_key] = issue
             continue
 
-        current_timestamp = _parse_timestamp(issue.get("updated_date"))
-        existing_timestamp = _parse_timestamp(existing.get("updated_date"))
+        current_timestamp = parse_timestamp(issue.get("updated_date"))
+        existing_timestamp = parse_timestamp(existing.get("updated_date"))
+        scope = f"in sprint '{issue['sprint_name']}'" if board_type == "scrum" else "in Kanban snapshot"
         warnings.append(
-            f"duplicate issue key '{issue['key']}' in sprint "
-            f"'{issue['sprint_name']}' found; kept the latest valid updated_date "
+            f"duplicate issue key '{issue['key']}' {scope} found; kept the latest valid updated_date "
             "(first record wins ties or when both timestamps are invalid)"
         )
         if current_timestamp and (
@@ -312,14 +329,18 @@ def deduplicate_issues(
 
 
 def process_issues(
-    records: Sequence[Any],
+    records: Sequence[Any], board_type: str = "scrum",
+    configured_statuses: Collection[str] = (),
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Validate and normalize records, returning retained issues and warnings."""
+    if board_type not in {"scrum", "kanban"}:
+        raise ValueError(f"Unsupported board type: {board_type}")
+    recognized_statuses = {status_key(status) for status in configured_statuses}
     normalized_issues = []
     warnings = []
 
     for record_number, record in enumerate(records, start=1):
-        errors = validate_issue(record)
+        errors = validate_issue(record, board_type)
         if errors:
             issue_key = record.get("key") if isinstance(record, Mapping) else None
             context = f" ({issue_key})" if issue_key else ""
@@ -328,13 +349,13 @@ def process_issues(
             )
             continue
 
-        normalized_issue, issue_warnings = _normalize_issue(record)
+        normalized_issue, issue_warnings = _normalize_issue(record, board_type, recognized_statuses)
         normalized_issues.append(normalized_issue)
         warnings.extend(
             f"record {record_number}: {warning}" for warning in issue_warnings
         )
 
-    deduplicated_issues, duplicate_warnings = deduplicate_issues(normalized_issues)
+    deduplicated_issues, duplicate_warnings = deduplicate_issues(normalized_issues, board_type)
     warnings.extend(duplicate_warnings)
     return deduplicated_issues, warnings
 

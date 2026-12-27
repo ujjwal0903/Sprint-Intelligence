@@ -17,9 +17,17 @@ def build_demo(output: Path) -> Path:
     output.mkdir(parents=True, exist_ok=True)
     records = json.loads(DEFAULT_SAMPLE_PATH.read_text(encoding="utf-8"))
     teams = load_team_config(DEFAULT_CONFIG_PATH)
-    groups = []
+    groups, kanban_groups = [], []
     for team in teams:
         project = team["project_key"]
+        if team["board_type"] == "kanban":
+            filename = f"{project.lower()}-kanban.html"
+            report = run_report(
+                source="sample", project=project, from_date="2026-12-01", to_date="2026-12-14",
+                config_path=DEFAULT_CONFIG_PATH, output_path=output / filename,
+            )
+            kanban_groups.append({"name": team["name"], "project": project, "filename": filename, "run": report})
+            continue
         project_records = [record for record in records if record["project_key"] == project]
         identities = {sprint_identity(record) for record in project_records}
         if None in identities:
@@ -54,7 +62,7 @@ def build_demo(output: Path) -> Path:
         trim_blocks=True, lstrip_blocks=True,
     )
     index = output / "index.html"
-    index.write_text(env.get_template("index.html").render(groups=groups), encoding="utf-8")
+    index.write_text(env.get_template("index.html").render(groups=groups, kanban_groups=kanban_groups), encoding="utf-8")
     return index
 
 
