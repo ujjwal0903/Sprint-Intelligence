@@ -15,6 +15,7 @@ from typing import Any, TextIO
 from sprint_agent.common_metrics import status_keys
 from sprint_agent.archive import catalogue, new_run, save
 from sprint_agent.board import import_board
+from sprint_agent.comparison import write_comparison
 from sprint_agent.data_processor import process_issues, sprint_identity
 from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
@@ -547,6 +548,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-history", action="store_true", help="Generate snapshot-only analytics")
     parser.add_argument("--no-charts", action="store_true", help="Generate a lightweight report without Plotly figures")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--compare", action="store_true", help="Compare closed Scrum sprints in a history export")
     modes.add_argument("--board-export", type=Path, help="Import authorized MCP board evidence and report every sprint")
     modes.add_argument("--library", action="store_true", help="Rebuild the local report library")
     parser.add_argument(
@@ -600,6 +602,28 @@ def publish_copy(run, args):
             print(f"Preserved existing file {args.output}. New report is in the archive.")
 
 
+def compare_history(args, root):
+    if not args.project or args.no_history or args.sprint or args.from_date or args.to_date:
+        raise ValueError("--compare requires --project and history covering multiple Scrum sprints")
+    if args.source == "jira" and not args.history_data:
+        raise ValueError("Jira comparisons require --history-data")
+    if args.output or args.jira_data:
+        raise ValueError("--compare uses --history-data and writes a new report in the archive")
+    team = next((t for t in load_team_config(args.config)
+                 if t["project_key"].casefold() == args.project.casefold()), None)
+    if not team or team["board_type"] != "scrum":
+        raise ValueError("Select a configured Scrum project")
+    source = args.history_data or DEFAULT_HISTORY_PATH
+    history = load_history(source, team["project_key"], "scrum")
+    if sum(s.closed for s in history.sprints) < 2:
+        raise ValueError("Comparison requires at least two closed sprints")
+    folder = new_run(root)
+    shutil.copyfile(source, folder / "history.json")
+    shutil.copyfile(args.config, folder / "teams.json")
+    save(folder / "request.json", dict(source=args.source, project=team["project_key"], comparison=True))
+    return write_comparison(folder, history, team["completed_statuses"], not args.no_charts)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_argument_parser()
@@ -608,7 +632,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.library = True
     try:
         root = Path.cwd()
-        if args.board_export:
+        if args.compare:
+            print(f"Comparison: {compare_history(args, root)}")
+        elif args.board_export:
             print(f"Board archive: {import_board(args.board_export, root, not args.no_charts)}")
         elif not args.library:
             private = root / "data/private"
@@ -620,7 +646,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     path.rename(folder / path.name)
                 run = replace(run, output_path=folder / run.output_path.name)
         print(f"Report library: {catalogue(root)}")
-        if args.board_export or args.library:
+        if args.board_export or args.library or args.compare:
             return 0
         publish_copy(run, args)
     except (OSError, ValueError) as error:

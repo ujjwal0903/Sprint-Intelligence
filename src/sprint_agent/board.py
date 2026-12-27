@@ -156,6 +156,7 @@ def normalize(data):
 
 def import_board(source: Path, root: Path, charts=True):
     from .cli import run_report
+    from .comparison import write_comparison
     from .history import load_history
 
     raw = source.read_bytes()
@@ -169,7 +170,7 @@ def import_board(source: Path, root: Path, charts=True):
     save(folder / "teams.json", teams)
     save(folder / "issues.json", rows)
     save(folder / "history.json", history)
-    load_history(folder / "history.json", "SCRUM", "scrum")
+    lifecycle = load_history(folder / "history.json", "SCRUM", "scrum")
     for sprint in data["sprints"]["values"]:
         sid = sprint["id"]
         if not any(row["sprint_id"] == sid for row in rows):
@@ -183,4 +184,5 @@ def import_board(source: Path, root: Path, charts=True):
             require(run.historical_metrics and run.historical_metrics["selected"]["final_scope"] == run.issue_count,
                     "Snapshot and lifecycle scope disagree")
         save(folder / f"health-{sid}.json", run.health)
+    write_comparison(folder, lifecycle, teams["teams"][0]["completed_statuses"], charts)
     return folder

@@ -64,6 +64,8 @@ def catalogue(root: Path) -> Path:
               ("Previous outputs", out)]
     seen = set()
     previous = []
+    comparisons = []
+    projects = set()
     for label, folder in groups:
         cards = []
         for path in sorted(folder.rglob("*.html"), reverse=True):
@@ -94,6 +96,10 @@ def catalogue(root: Path) -> Path:
                         pass  # A damaged manifest must not hide a readable report.
                 detail = f"{origin} · {stamp:%Y-%m-%d %H:%M:%S} UTC<br>{escape(path.name)} · {parts[0][-8:]}"
             target = cards
+            if path.name == "comparison.html" and folder == private / "runs" and stamp:
+                group = (origin, name)
+                target = previous if group in projects else comparisons
+                projects.add(group)
             preview = ""
             state = "other"
             match = re.fullmatch(r"(active|closed|future)-(\d+)\.html", path.name)
@@ -119,6 +125,9 @@ def catalogue(root: Path) -> Path:
         if cards:
             count += len(cards)
             sections.append(f'<section><h2>{label} · {len(cards)}</h2><div>{"".join(cards)}</div></section>')
+    if comparisons:
+        sections.insert(0, f'<section><h2>Trends and comparisons</h2><div>{"".join(comparisons)}</div></section>')
+        count += len(comparisons)
     if previous:
         sections.append(f'<section><details><summary>Older sprint versions ({len(previous)})</summary>'
                         f'<div>{"".join(previous)}</div></details></section>')

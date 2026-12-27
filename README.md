@@ -6,6 +6,31 @@ Sprint Intelligence turns authorized Jira Scrum and Kanban issue snapshots into 
 
 [Open the synthetic demo](https://ujjwal0903.github.io/Sprint-Intelligence/) | [Build locally](#portfolio-demo)
 
+## Phase 5B trends and sprint comparison
+
+Board imports automatically create a comparison when the capture contains at least two closed sprints. Open **Trends and comparisons** in [the local report library](output/index.html). Each comparison uses one capture, so repeating the same import never double-counts sprints. Prior versions remain under **Older sprint versions**.
+
+Select two sprints, swap the baseline and comparison, and choose a metric and history range. The comparison defaults to the latest two actual closes. The chart shows all closed iterations or the latest three or six independently of the selected pair. Expand **Issue evidence** for delivered, unfinished and carried-in keys. Links to individual reports appear when they exist in the same run. JavaScript runs locally without a server. The adjacent JSON contains the complete comparison data.
+
+To try the synthetic Orbit history or compare a previously exported canonical history, run one of these commands from the project root.
+
+```powershell
+python main.py --compare --project ORB
+python main.py --compare --source jira --project SCRUM --config data/private/teams.json --history-data data/private/history.json
+```
+
+For the second command, substitute the paths to the matching teams and history files from a saved run. Use `--no-charts` for a table-only comparison. Each invocation saves a new private archive. The comparison requires validated complete Scrum history and excludes active and future sprints.
+
+| Measure | Interpretation |
+| --- | --- |
+| Commitment met | Delivered starting issues divided by initial issue count |
+| Final completion | All Done issues at close divided by final scope, including issues already Done at the start |
+| Velocity | Known delivered points at actual close, with estimate coverage reported separately |
+| Net scope growth | Final scope minus starting scope, divided by starting scope |
+| Carry-in | Unfinished at the most recent non-overlapping prior close and in scope at the selected start |
+
+Percentage changes between rates are in percentage points. Missing baselines and zero denominators display a dash. Missing estimates never become numerical zeros. Additions and removals count membership events. Treat short test sprints as examples rather than a basis for forecasting.
+
 ## Phase 5A sprint health
 
 Open a Scrum report to see the assessment, its evidence and suggested actions. Board imports also store a `health-<sprint ID>.json` file alongside each new report. The library shows the active sprint rating. Historical reports remain unchanged.

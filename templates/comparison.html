@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sprint Intelligence &mdash; {{ data.project }} sprint comparison</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fa;color:#112c43;font:15px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:radial-gradient(ellipse at top right,#17545c,transparent 60%),#10253d;color:white}
+main,.wrap{max-width:1160px;margin:auto;padding:26px clamp(14px,4vw,44px)}
+header a{color:#8df1db}header p{color:#d3dfea;margin:4px 0}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.04em;margin:14px 0 4px}
+h2{font-size:20px;margin:0;letter-spacing:-.02em}
+a{color:#075e73;font-weight:600}section,.box{border:1px solid #dce4ed;background:white;border-radius:15px;padding:20px;margin-bottom:20px}
+.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.box{border-top:3px solid #047964}strong{display:block;font-size:27px;letter-spacing:-.03em}
+label,small,.meta{color:#4b6379;font-size:13px}label{display:grid;font-weight:600;gap:5px;min-width:0}
+select,button{border:1px solid #bfcfdc;background:#fff;font:inherit;color:#193954;padding:10px;border-radius:8px;max-width:100%;min-width:0}
+button{cursor:pointer;background:#e7f5f2;border-color:#acd7ce;color:#075c51;font-weight:600}
+:focus-visible{outline:3px solid #237dc4;outline-offset:2px}
+.selectors{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:12px;margin:16px 0}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}
+th,td{padding:10px 12px;border-bottom:1px solid #e2e9ef}
+th:first-child{text-align:left}thead{background:#eff5f9}tbody tr:hover{background:#f3faf8}
+td:last-child{color:#18536a;font-weight:600}td{white-space:nowrap}th{overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:600}details{padding:12px 0;border-top:1px solid #dce4ed}
+.line{display:grid;grid-template-columns:minmax(125px,30%) 1fr 75px;align-items:center;gap:12px;margin:15px 0}
+.track{background:#ebf1f6;border-radius:5px;overflow:hidden;height:15px}
+.fill{height:100%;background:#107b70}.line:last-child .fill{background:#245cb0}
+.line span:last-child{text-align:right;font-weight:700}.line span:first-child{overflow-wrap:anywhere}
+.note{color:#764b0c;background:#fff6e3;padding:10px 14px;border-radius:8px;font-size:14px}
+@media(max-width:680px){.grid,.selectors{grid-template-columns:1fr}.box{margin-bottom:0;padding:12px}
+.grid{margin-bottom:16px}section{padding:14px}.line{grid-template-columns:1fr 2fr 54px;font-size:13px}
+th,td{padding:8px 5px;font-size:12px}select{width:100%}strong{font-size:23px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="../../../../output/index.html">← Report library</a>
+<h1>{{ data.project }} · Sprint comparison</h1>
+<p>{{ data.rows|length }} closed sprints · Captured {{ data.as_of }} · UTC</p></div></header>
+<main>
+{% if data.rows|length < 3 or data.rows|selectattr("duration","lt",1)|list %}
+<p class="note">Short or limited history. Use these results to review delivery, not to forecast capacity.</p>
+{% endif %}
+<section>
+<h2>Compare two sprints</h2>
+<div class="selectors">
+<label>Baseline<select id="base"></select></label>
+<button id="swap" type="button">⇄ Swap</button>
+<label>Comparison<select id="target"></select></label>
+</div>
+<div id="dates" class="meta"></div>
+</section>
+<div class="grid" id="highlights" aria-live="polite"></div>
+{% if charts %}
+<section><div class="flex"><h2>Delivery trends</h2>
+<div class="flex"><label>Metric<select id="metric"></select></label>
+<label>History<select id="range"><option value="0">All closed sprints</option><option value="3">Last 3</option><option value="6">Last 6</option></select></label></div></div>
+<div id="bars"></div><small>Ordered by actual close time. The latest close is blue. A dash means the value is unavailable.</small>
+</section>
+{% endif %}
+<section><h2>Delivery and scope</h2>
+<p class="meta">Change = comparison minus baseline. Percentage differences are in percentage points (pp). A dash means unavailable.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Metric</th><th id="left"></th><th id="right"></th><th>Change</th></tr></thead><tbody id="body"></tbody></table></div>
+<p class="meta" id="coverage"></p>
+</section>
+<section><h2>Issue evidence</h2><p class="meta">Expand a sprint for issue keys and its carryover baseline.</p>
+<div id="evidence"></div></section>
+<section><h2>Reading the numbers</h2>
+<p>Delivery counts issues that entered Done while in scope and remained Done in the sprint at close. Final completion includes work already Done. Commitment met measures delivered starting issues divided by initial scope.</p>
+<p>Known points exclude missing estimates. A zero estimate is valid. Compare point totals alongside coverage. Net growth uses starting issue count. Additions and removals count events, including repeated moves.</p>
+<p>Carry-in counts unfinished issues at the most recent prior close that were in scope at this sprint’s start. Overlapping iterations are excluded from that baseline. The first observed sprint has no baseline.</p>
+<a href="comparison.json" download>Download comparison data</a></section>
+<noscript>Enable JavaScript to compare sprints offline or open the comparison data above.</noscript>
+</main>
+<script>
+const rows={{ data.rows|tojson }};
+const metrics=[
+ ['planned','Committed issues'],['scope','Final scope'],['delivered','Delivered issues'],
+ ['planned_done','Delivered from commitment'],['commitment','Commitment met','%'],
+ ['done_rate','Final completion','%'],['unfinished','Unfinished at close'],
+ ['planned_points','Known committed points'],['points','Velocity · known delivered points'],
+ ['point_coverage','Delivered estimate coverage','%'],['coverage','Final estimate coverage','%'],
+ ['carry','Carry-in issues'],['added','Additions'],['removed','Removals'],
+ ['scope_change','Net scope change'],['growth','Net scope growth','%'],
+ ['changes','Estimate changes in scope'],['duration','Duration in hours']
+];
+const get=id=>document.getElementById(id);
+const base=get('base'),target=get('target'),metric=get('metric');
+const fmt=(v,u='')=>v==null?'—':Number(v.toFixed(2))+u;
+function delta(a,b,u){
+ if(a==null||b==null)return '—';
+ const d=Number((b-a).toFixed(2));
+ return (d>0?'+':'')+fmt(d,u==='%'?' pp':'');
+}
+function add(node,tag,text){
+ const child=document.createElement(tag);
+ child.textContent=text;
+ node.append(child);
+ return child;
+}
+const title=r=>r.name+' (#'+r.id+')';
+rows.forEach((r,i)=>[base,target].forEach(s=>s.add(new Option(title(r),i))));
+base.selectedIndex=rows.length-2;
+target.selectedIndex=rows.length-1;
+function render(){
+ const a=rows[base.selectedIndex],b=rows[target.selectedIndex];
+ get('left').textContent=title(a);
+ get('right').textContent=title(b);
+ get('dates').textContent='Closed '+a.end+' → '+b.end;
+ get('body').replaceChildren();
+ get('highlights').replaceChildren();
+ for(const [key,label,unit] of metrics){
+  const tr=add(get('body'),'tr','');
+  add(tr,'th',label).scope='row';
+  add(tr,'td',fmt(a[key],unit));
+  add(tr,'td',fmt(b[key],unit));
+  const change=delta(a[key],b[key],unit);
+  add(tr,'td',change);
+  if(['points','commitment','scope_change'].includes(key)){
+   const box=add(get('highlights'),'div','');box.className='box';
+   add(box,'small',label);
+   add(box,'strong',fmt(a[key],unit)+' → '+fmt(b[key],unit));
+   add(box,'small','Change · '+change);
+  }
+ }
+ get('coverage').textContent=[a,b].map(r=>r.name+' · Estimated at start '+r.planned_estimated+'/'+r.planned+
+  ', delivered '+r.delivered_estimated+'/'+r.delivered+', at close '+r.final_estimated+'/'+r.scope).join(' | ');
+ get('evidence').replaceChildren();
+ for(const r of [a,b]){
+  const d=add(get('evidence'),'details','');
+  add(d,'summary',title(r));
+  add(d,'p',r.start+' → '+r.end);
+  add(d,'p','Delivered · '+(r.delivered_keys.join(', ')||'None'));
+  add(d,'p','Unfinished · '+(r.unfinished_keys.join(', ')||'None'));
+  add(d,'p',r.prior?'Carry-in from '+r.prior+' · '+(r.carry_keys.join(', ')||'None'):'No earlier close in this export');
+  if(r.report)add(d,'a','Open sprint report ↗').href=r.report;
+ }
+}
+function swap(){
+ const i=base.selectedIndex;base.selectedIndex=target.selectedIndex;target.selectedIndex=i;render();
+}
+get('swap').onclick=swap;
+for(const [s,other] of [[base,target],[target,base]]){
+ s.onchange=()=>{
+  if(s.value===other.value)other.selectedIndex=(s.selectedIndex+1)%rows.length;
+  render();
+ };
+}
+function draw(){
+ const key=metric.value,unit=metrics.find(m=>m[0]===key)[2];
+ const series=rows.slice(-Number(get('range').value));
+ const max=unit==='%'?100:Math.max(1,...series.map(r=>r[key]));
+ get('bars').replaceChildren();
+ for(const r of series){
+  const line=add(get('bars'),'div','');line.className='line';
+  add(line,'span',title(r));
+  const track=add(line,'div','');track.className='track';
+  const fill=add(track,'div','');fill.className='fill';
+  fill.style.width=100*r[key]/max+'%';
+  add(line,'span',fmt(r[key],unit));
+ }
+}
+if(metric){
+ for(const [key,label] of metrics)if(!['growth','scope_change'].includes(key))metric.add(new Option(label,key));
+ metric.value='points';metric.onchange=draw;get('range').onchange=draw;draw();
+}
+render();
+</script>
+</body></html>
