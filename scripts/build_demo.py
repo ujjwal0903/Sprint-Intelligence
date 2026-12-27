@@ -5,6 +5,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from sprint_agent.charts import overview_figures, render_figures
 from sprint_agent.cli import DEFAULT_CONFIG_PATH, DEFAULT_SAMPLE_PATH, load_team_config, run_report
 from sprint_agent.data_processor import process_issues, sprint_identity
 
@@ -56,13 +57,30 @@ def build_demo(output: Path) -> Path:
                                 "to_sprint": issue["sprint_name"], "after": issue["status"]})
         groups.append({"name": team["name"], "project": project, "snapshots": snapshots, "carried": carried})
 
+    # One explicitly selected sprint per team. Jira IDs do not encode chronology.
+    focus = {"ORB": "1403", "NOVA": "803"}
+    overview = []
+    figures = []
+    for group in groups + kanban_groups:
+        project = group["project"]
+        run = group.get("run")
+        if run is None:
+            run = next(item["run"] for item in group["snapshots"] if item["id"] == focus[project])
+        overview.append(run)
+        if run.historical_metrics:
+            for figure in overview_figures(run.historical_metrics):
+                figure.update_layout(title=f"{project} / {figure.layout.title.text}")
+                figures.append(figure)
+
     env = Environment(
         loader=FileSystemLoader(str(ROOT / "demo")),
         autoescape=select_autoescape(("html",)),
         trim_blocks=True, lstrip_blocks=True,
     )
     index = output / "index.html"
-    index.write_text(env.get_template("index.html").render(groups=groups, kanban_groups=kanban_groups), encoding="utf-8")
+    index.write_text(env.get_template("index.html").render(
+        groups=groups, kanban_groups=kanban_groups, overview=overview, charts=render_figures(figures),
+    ), encoding="utf-8")
     return index
 
 

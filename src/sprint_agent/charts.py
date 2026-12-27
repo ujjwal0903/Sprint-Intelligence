@@ -90,7 +90,12 @@ def kanban_figures(history: dict) -> list[go.Figure]:
                                        hovertemplate="%{text}<br>%{x}<br>%{y:.2f} days<extra></extra>"))
         scatter.add_hline(y=history["median_cycle_days"], line_dash="dash", annotation_text="Median")
         results.append(_layout(scatter, "Cycle time by completion", x="Completion time (UTC)", y="Elapsed calendar days"))
-    ages = history["ages"]
+    results.extend(age_figures(history["ages"]))
+    return results
+
+
+def age_figures(ages: list[dict]) -> list[go.Figure]:
+    results = []
     if ages:
         ordered = list(reversed(ages))
         age = go.Figure(go.Bar(y=[_label(r["key"]) for r in ordered], x=[r["days"] for r in ordered],
@@ -106,3 +111,18 @@ def render_figures(figures: list[go.Figure]) -> list[str]:
                     config={"responsive": True, "displaylogo": False},
                     default_width="100%")
             for index, fig in enumerate(figures)]
+
+def overview_figures(history: dict) -> list[go.Figure]:
+    """Show within-team evidence without putting teams on a shared axis."""
+    if history["type"] == "kanban":
+        return age_figures(history["ages"])
+    rows = history["velocity"]
+    if not rows:
+        return []
+    fig = go.Figure()
+    for field, label in (("planned_issues", "Committed"), ("delivered_issues", "Delivered")):
+        fig.add_bar(name=label, x=[_label(r["name"]) for r in rows], y=[r[field] for r in rows],
+                    customdata=[[r["timeline"][0]["at"][:10], r["cutoff"][:10]] for r in rows],
+                    hovertemplate="%{customdata[0]} to %{customdata[1]}<br>%{y} issues<extra>%{fullData.name}</extra>")
+    fig.update_yaxes(dtick=1)
+    return [_layout(fig, "Closed sprints", y="Issues")]
