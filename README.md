@@ -138,6 +138,18 @@ The CLI now loads and normalizes inputs before calling the pure analysis boundar
 
 The CLI stages private runs under `data/private/.staging` outside catalogue discovery. After all files are rendered and validated, `run.json` records the scope, relative report paths and input/artifact fingerprints before a same-filesystem directory rename into `runs`. Failed stages are cleaned up and never expose a partial run. New runs use their manifest for catalogue entries; earlier archives retain their existing legacy HTML discovery. Run timestamps and HTML generation timestamps are operational metadata, not facts. Keep all private evidence and fact files out of the public demo.
 
+## Phase 7: evidence-backed leadership narratives
+
+Every detail report now includes a small decision panel that separates measured observations from practical next actions. It uses the versioned facts contract and identifies the specific fact IDs supporting each recommendation. Scrum commitment, scope changes and estimates are distinct from Kanban WIP cutoff and cycle-time observations. No claim of root cause, individual productivity, or guaranteed delivery is generated. Limited historical evidence is labeled and mandatory caveats remain visible.
+
+The application runs without any model, credentials, or new dependencies. An external LLM (such as the MCP reporting agent) may optionally choose the most relevant candidates, not invent prose or alter numbers. Generate a report first, then inspect the private `narrative.json` candidates and exact `facts_fingerprint`. Ask the model to return only this JSON, selecting up to three available IDs:
+
+```json
+{"schema_version": 1, "facts_fingerprint": "<copy exact fingerprint>", "selected_ids": ["blockers", "commitment"]}
+```
+
+Re-run the **same** detail request and exact inputs with `--narrative-plan <private-plan.json>`. For example, `python main.py --project ORB --sprint 1403 --narrative-plan data/private/plan.json`. The plan is rejected if its fingerprint differs, an ID is unknown/duplicated, it contains extra text/fields, or it attempts to suppress all available priorities. The report marks externally selected priorities. Numeric statements and actions are deterministic and the model never changes metrics, warnings or forecasts. No automatic model call, publishing or Jira write occurs.
+
 ## Problem and goals
 
 Agile reports often mix incomplete issue data, changing sprint membership, and subjective interpretation. This project separates retrieval from analysis: Jira MCP supplies data, Python validates and calculates metrics, and Jinja2 renders the report. The LLM may orchestrate or summarize, but it is not the source of numerical results.

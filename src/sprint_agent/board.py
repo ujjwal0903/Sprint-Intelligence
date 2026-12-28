@@ -239,5 +239,6 @@ def import_board(source: Path, root: Path, charts=True):
                         "Snapshot and lifecycle scope disagree")
             save(folder / f"health-{sid}.json", run.health)
             save(folder / f"facts-{sprint['state']}-{sid}.json", run.facts)
+            save(folder / f"narrative-{sprint['state']}-{sid}.json", run.narrative)
         write_comparison(folder, lifecycle, teams["teams"][0]["completed_statuses"], charts, board=True, normalize_aliases=False, facts=facts)
     return target
