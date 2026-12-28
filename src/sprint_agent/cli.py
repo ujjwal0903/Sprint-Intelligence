@@ -8,7 +8,7 @@ import sys
 import traceback
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -333,13 +333,34 @@ def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
         check_snapshot_coverage(history, issues)
         if team["board_type"] == "scrum":
             metrics = scrum_history(history, sprint_id, team["completed_statuses"])
+            window = next(w for w in history.sprints if w.id == sprint_id)
+            state, reasons = history.coverage.for_window(window.start,
+                         window.end if window.closed else history.as_of)
+            metrics["coverage"] = state
+            metrics["coverage_reasons"] = list(reasons)
+            metrics["points_evidence_complete"] = history.coverage.points_complete
+            windows = {w.id: w for w in history.sprints}
+            for row in metrics["velocity"]:
+                w = windows[row["id"]]
+                row["delivery_coverage"], _ = history.coverage.for_window(w.start, w.end)
             metrics["health_evidence"] = lifecycle_evidence(
                 history, metrics["selected"], issues, team["completed_statuses"])
+            if state != "verified":
+                warnings.append("Historical figures describe supplied issue histories, not verified board totals: "
+                                + " ".join(reasons))
         else:
             if end == date.max:
                 raise HistoryUnavailable("The UTC cutoff of this reporting period cannot be represented.")
             metrics = kanban_history(history, start, end, completed_statuses=team["completed_statuses"],
                 wip_statuses=team["wip_statuses"], backlog_statuses=team["backlog_statuses"])
+            state, reasons = history.coverage.for_window(
+                datetime.combine(start, time.min, timezone.utc),
+                datetime.combine(end + timedelta(days=1), time.min, timezone.utc))
+            metrics["coverage"] = state
+            metrics["coverage_reasons"] = list(reasons)
+            if state != "verified":
+                warnings.append("Historical flow figures describe supplied issue histories, not verified board totals: "
+                                + " ".join(reasons))
         metrics["export_as_of"] = history.as_of.isoformat()
         return metrics, None
     except HistoryUnavailable as error:
@@ -473,8 +494,13 @@ def run_report(
         warnings.append("No valid issues were retrieved for the selected sprint.")
 
     metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses)
-    health = assess(issues, team, historical and historical["health_evidence"], sprint_state)
-    if historical and historical["health_evidence"] is None:
+    health_evidence = historical and historical["health_evidence"]
+    if historical and source == "jira" and historical["coverage"] != "verified":
+        health_evidence = None
+    health = assess(issues, team, health_evidence, sprint_state)
+    if historical and source == "jira" and historical["coverage"] != "verified":
+        health["note"] = "Board-wide delivery health withheld: historical issue population is not verified."
+    elif historical and historical["health_evidence"] is None:
         health["note"] = "Snapshot membership or status differs from history. Delivery health withheld."
     executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses)
     destination = generate_report(

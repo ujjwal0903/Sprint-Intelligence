@@ -14,7 +14,7 @@ Choose issues or story points, a target, one to six full sprints and a planning 
 
 ### Eligibility and interpretation
 
-- The planner reviews up to the latest twelve closed sprints in a single validated capture. It requires at least six, no overlap, durations of 5–31 calendar days within 25% of their median, no `[SI-TEST]` tags and at least one delivery. These are project defaults, not a statistical guarantee. Ineligible captures show the reasons and omit forecast distributions.
+- The planner reviews up to the latest twelve closed sprints in a single validated capture. Every selected sprint must have reconciled historical population evidence; a legacy `complete: true` declaration alone is not enough. It requires at least six, no overlap, durations of 5–31 calendar days within 25% of their median, no `[SI-TEST]` tags and at least one delivery. These are project defaults, not a statistical guarantee. Ineligible captures show the reasons and omit forecast distributions.
 - Valid zero-delivery sprints remain in the sample. Point forecasting additionally requires estimates for every delivered issue and at least one positive point total. Missing estimates never become zeroes.
 - One-sprint probabilities are empirical frequencies. Longer horizons use 10,000 cumulative Monte Carlo paths with seed 5103, independently drawing a historical total with replacement for each sprint. Each measure is evaluated separately. The downloadable JSON includes the inputs, frequencies, planning limits and 10th and 90th percentiles.
 - The percentile band describes modeled outcomes. It is not a confidence interval for the team's true capacity. More simulations cannot compensate for a small or biased history. Check for changed staffing, holidays, estimation conventions and work mix. Observed or simulated 100% success does not guarantee delivery.
@@ -48,7 +48,7 @@ Percentage changes between rates are in percentage points. Missing baselines and
 
 Open a Scrum report to see the assessment, its evidence and suggested actions. Board imports also store a `health-<sprint ID>.json` file alongside each new report. The library shows the active sprint rating. Historical reports remain unchanged.
 
-Only an active sprint with a nonempty snapshot matching the historical membership and statuses at export gets a delivery rating. Closed sprints show retrospective observations, future sprints show planning gaps and snapshots without matching history withhold the rating. The calculation uses the captured timestamp even when rerun later.
+Only an active sprint with a nonempty snapshot matching the historical membership and statuses at export gets a delivery rating. For live inputs, evidence must also cover the historical population; otherwise board-wide health is withheld and snapshot observations remain visible. Closed sprints show retrospective observations, future sprints show planning gaps and snapshots without matching history withhold the rating. The calculation uses the captured timestamp even when rerun later.
 
 | Rating | Rule |
 | --- | --- |
@@ -86,6 +86,45 @@ Build a JSON object from the read-only MCP responses, using the contents of each
 Follow every page, check continuity and merge only complete results. Retain the original total, first startAt, concatenated values and final isLast. For issue searches combine issues and discard consumed page tokens. The example test in `tests/test_archive.py` shows the shape. Missing or inconsistent histories should be investigated before importing. Pagination checks cannot recover deleted or invisible issues.
 
 The importer renders each populated sprint, uses close-time status and estimates for closed sprints, and uses the export cutoff for active work. Future reports show planning snapshots only. Assignees, labels, summaries and priority reflect the export. Carryover is inferred from unfinished earlier sprint snapshots. A current status or estimate with no recorded changes is treated as unchanged. Unknown points remain missing. The archive retains the supplied evidence, including any personal details it contains.
+
+## Phase 6A: historical coverage and forecast eligibility
+
+A complete traversal of the supplied changelogs does **not** prove that every relevant issue was returned. An omitted issue and its omitted changelog can match perfectly while biasing throughput. The legacy lifecycle `complete: true` remains an exporter assertion about the supplied records, not a verified population. Reports still show those observations with a limited-scope warning; the forecast and overall live delivery health require stronger evidence.
+
+An optional versioned `capture_manifest` in the raw board capture (also carried into the canonical history project) reconciles an **independently collected** historical scope against the fetched history. This minimal illustrative manifest uses one synthetic issue and a one-sprint window; insert actual scoped evidence from the MCP session instead of copying the values. It is not proof of live integration.
+
+```json
+{
+  "schema_version": 1,
+  "project_key": "SCRUM",
+  "scope": {"site": "https://example.atlassian.net", "board_id": 1, "filter_id": "42", "query": "project = SCRUM"},
+  "capture_started_at": "2026-01-16T09:00:00Z",
+  "capture_finished_at": "2026-01-16T09:05:00Z",
+  "inventory": {
+    "source": "Independent interval membership inventory with added/removed issues",
+    "independent": true, "stable": true, "interval_membership_complete": true,
+    "from": "2026-01-01T09:00:00Z", "through": "2026-01-15T09:00:00Z",
+    "keys": ["SCRUM-1"], "exclusions": [],
+    "pages": [{"mode": "offset", "start_at": 0, "total": 1, "count": 1, "is_last": true}]
+  },
+  "pages": {
+    "issues": [{"mode": "offset", "start_at": 0, "total": 1, "count": 1, "is_last": true}],
+    "sprints": [{"mode": "offset", "start_at": 0, "total": 1, "count": 1, "is_last": true}],
+    "changelogs": {
+      "SCRUM-1": [{"mode": "offset", "start_at": 0, "total": 2, "count": 2, "is_last": true}]
+    }
+  },
+  "fields": {"SCRUM-1": ["status", "sprint_ids", "story_points"]}
+}
+```
+
+- Preserve actual page receipts as collected, in order. Offset pages must have contiguous start offsets, stable totals and one terminal page. Token pages use `mode: "token"`, `token` and `next_token` (null for first/last, respectively), `count`, and `is_last`. Store only non-secret continuation fingerprints, not raw tokens. Counts must reconcile to the flattened arrays where applicable. The raw adapter compares board and filter identity against the capture.
+- `capture_finished_at` must equal the lifecycle `as_of`. The inventory bounds must cover each selected forecast sprint. The independent inventory must include all issues relevant during that interval, not just the final members. A current-only census, a reconstructed final list, or matching start/end sets alone cannot establish interval coverage. Record exclusions and uncertainty honestly. If the tool cannot establish the historical population, omit the manifest or set its evidence flags to false.
+- `fields` describes verified field histories for each issue, not just fields present on the current record. Status and sprint membership are required for Scrum delivery; estimate evidence is separately required for point forecasts. Missing raw Sprint fields are explicitly recorded and excluded from reconstructed sprint rows, not interpreted as empty membership. A known empty membership and a known zero estimate are valid.
+- `verified` means the supplied independent inventory, scope, pages and relevant field histories reconcile; it is limited to the caller-visible scope and cannot authenticate the collector's assertions. `missing` means a known key or required field is absent. `unverified` means coverage was not established (including a missing manifest, incomplete receipts or insufficient interval). No missing sprint is silently removed from the forecast sample; zero-delivery sprints with verified coverage remain. Legacy comparisons are labeled as supplied-record observations. The separate synthetic planner still works without Jira.
+- Keep raw evidence and manifests private. Do not expand the board allowlist or publish private captures. Run `python -m pytest -q tests/test_coverage.py` for the synthetic paired-omission reproduction, receipt validation and both forecast entry points.
+
+Workflow status-policy unification and shared analysis publication are deferred to 6B and 6C.
 
 ## Problem and goals
 

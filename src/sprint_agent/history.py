@@ -3,13 +3,14 @@
 The exporter (e.g. the Jira MCP agent) owns retrieval and reconstruction of each
 issue's initial state. This module never infers history from current fields.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any
 
 from .data_processor import normalize_story_points, status_key
+from .coverage import Coverage, assess_manifest
 
 
 class HistoryUnavailable(ValueError):
@@ -53,6 +54,7 @@ class ProjectHistory:
     as_of: datetime
     issues: tuple[IssueHistory, ...]
     sprints: tuple[SprintWindow, ...]
+    coverage: Coverage = Coverage()
 
 
 def timestamp(value: Any) -> datetime:
@@ -172,7 +174,26 @@ def load_history(path: str | Path, project_key: str, board_type: str) -> Project
                 raise ValueError("Invalid or duplicate sprint window; closed requires actual end within export")
             seen.add(id_)
             windows.append(SprintWindow(id_, name, start, end, closed))
-    return ProjectHistory(project_key, board_type, as_of, issues, tuple(sorted(windows, key=lambda s: (s.start, s.id))))
+    absent_estimates = [r["key"] for r in project["issues"] if "story_points" not in r["initial"]]
+    unknown_estimates = project.get("unknown_estimates", [])
+    if not isinstance(unknown_estimates, list) or not all(isinstance(k, str) for k in unknown_estimates):
+        raise ValueError("Invalid unknown estimate keys")
+    capture_count = project.get("captured_sprint_count", len(windows))
+    if type(capture_count) is not int or capture_count < len(windows):
+        raise ValueError("Invalid captured sprint count")
+    coverage = assess_manifest(project.get("capture_manifest"), project_key, as_of,
+                               [i.key for i in issues], capture_count,
+                               unknown_memberships=project.get("unknown_memberships", []),
+                               unknown_estimates=sorted(set(unknown_estimates + absent_estimates)),
+                               board_type=board_type)
+    capture_errors = project.get("capture_validation_issues", [])
+    if not isinstance(capture_errors, list) or not all(isinstance(x, str) for x in capture_errors):
+        raise ValueError("Invalid capture validation issues")
+    if capture_errors:
+        coverage = replace(coverage, state="missing" if coverage.state == "missing" else "unverified",
+                           reasons=tuple(dict.fromkeys((*coverage.reasons, *capture_errors))))
+    return ProjectHistory(project_key, board_type, as_of, issues,
+                          tuple(sorted(windows, key=lambda s: (s.start, s.id))), coverage)
 
 
 def check_snapshot_coverage(history: ProjectHistory, issues: list[dict]) -> None:

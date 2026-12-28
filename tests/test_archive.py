@@ -60,10 +60,10 @@ def test_active_health_is_archived_and_linked(tmp_path):
     path.write_text(json.dumps(data))
     folder = import_board(path, tmp_path, False)
     health = json.loads((folder / "health-10.json").read_text(encoding="utf-8"))
-    assert health["level"] == "risk"
+    assert health["level"] == "neutral"
     html = (folder / "active-10.html").read_text(encoding="utf-8")
-    assert "Past planned end" in html and '<p class="keys">SCRUM-42</p>' in html
-    assert "At risk" in catalogue(tmp_path).read_text(encoding="utf-8")
+    assert "Board-wide delivery health withheld" in html and '<p class="keys">SCRUM-42</p>' in html
+    assert "Insufficient data" in catalogue(tmp_path).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("bad", ["site", "project", "board", "sprint", "history", "chain", "page"])

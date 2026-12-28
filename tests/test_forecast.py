@@ -13,7 +13,7 @@ def history(values=(1, 2, 3, 4, 5, 6)):
     for i, count in enumerate(values):
         end = start + timedelta(days=14)
         rows.append(dict(name=f"Sprint {i}", start=start.isoformat(), end=end.isoformat(),
-                         duration=336, delivered=count, points=2*count, delivered_estimated=count))
+                         duration=336, delivery_coverage="verified", points_supported=True, delivered=count, points=2*count, delivered_estimated=count))
         start = end
     return rows
 

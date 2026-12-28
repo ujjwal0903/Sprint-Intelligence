@@ -375,11 +375,17 @@
     {% if historical or history_notice %}
     <section aria-labelledby="historical-heading">
       <div class="section-heading"><h2 id="historical-heading">Lifecycle analytics</h2>
-        <p class="section-note">{% if historical %}Complete history declared by exporter{% else %}History unavailable{% endif %}</p>
+        <p class="section-note">{% if historical %}{% if historical.coverage is defined and historical.coverage == "verified" %}Historical scope reconciled from supplied evidence{% else %}Lifecycle history declared by exporter; coverage not independently established{% endif %}{% else %}History unavailable{% endif %}</p>
       </div>
       {% if historical %}
       <p class="history-note">Lifecycle export as of {{ historical.export_as_of }}. Historical metrics are separate from the supplied current/sprint snapshot.</p>
+      {% if historical.coverage_reasons is defined and historical.coverage_reasons %}
+      <p class="card kpi-note-panel">Limited scope: {{ historical.coverage_reasons|join(" ") }} Counts describe supplied histories only.</p>
+      {% endif %}
       {% if historical.type == "scrum" %}
+      {% if historical.points_evidence_complete is defined and not historical.points_evidence_complete %}
+      <p class="card kpi-note-panel">Estimate history evidence is not independently established. Points are supplied known values, not verified full totals.</p>
+      {% endif %}
       {% set h = historical.selected %}
       <div class="kpi-grid">
         {% for label, value in [
@@ -398,8 +404,8 @@
       <p class="card kpi-note-panel">Cutoff: {{ h.cutoff }}{% if not h.closed %} (partial iteration){% endif %}. Known-point coverage: planned {{ h.planned_estimated }} of {{ h.planned_issues }}, delivered {{ h.delivered_estimated }} of {{ h.delivered_issues }}. Delivery counts only issues still in scope and currently Done at cutoff, with a Done entry while in scope during the sprint. Membership changes count events, not distinct issues.</p>
       {% if historical.velocity %}
       <div class="panel table-wrap history-table"><h3>Closed-sprint velocity evidence</h3>
-        <table><thead><tr><th>Sprint</th><th>Committed issues</th><th>Delivered issues</th><th>Committed known points (coverage)</th><th>Delivered known points (coverage)</th></tr></thead>
-        <tbody>{% for row in historical.velocity %}<tr><td>{{ row.name }}</td><td>{{ row.planned_issues }}</td><td>{{ row.delivered_issues }}</td><td>{{ row.planned_known_points if row.planned_estimated or not row.planned_issues else "Unavailable" }} ({{ row.planned_estimated }}/{{ row.planned_issues }})</td><td>{{ row.delivered_known_points if row.delivered_estimated or not row.delivered_issues else "Unavailable" }} ({{ row.delivered_estimated }}/{{ row.delivered_issues }})</td></tr>{% endfor %}</tbody></table>
+        <table><thead><tr><th>Sprint</th><th>Committed issues</th><th>Delivered issues</th><th>Committed known points (coverage)</th><th>Delivered known points (coverage)</th><th>Scope evidence</th></tr></thead>
+        <tbody>{% for row in historical.velocity %}<tr><td>{{ row.name }}</td><td>{{ row.planned_issues }}</td><td>{{ row.delivered_issues }}</td><td>{{ row.planned_known_points if row.planned_estimated or not row.planned_issues else "Unavailable" }} ({{ row.planned_estimated }}/{{ row.planned_issues }})</td><td>{{ row.delivered_known_points if row.delivered_estimated or not row.delivered_issues else "Unavailable" }} ({{ row.delivered_estimated }}/{{ row.delivered_issues }})</td><td>{{ row.delivery_coverage|default("unverified") }}</td></tr>{% endfor %}</tbody></table>
       </div>
       {% endif %}
       {% else %}
