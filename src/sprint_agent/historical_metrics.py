@@ -195,3 +195,40 @@ def kanban_history(
         "weekly": [{"start": k.isoformat(), "end": min(k + timedelta(days=6), end).isoformat(), "count": v}
                    for k, v in week_counts.items()],
     }
+
+
+def kanban_cumulative_flow(history, start, end, *, completed_statuses, wip_statuses, backlog_statuses):
+    """Day-end state counts, not cumulative delivered-event counts.
+
+    Canonical Kanban histories do not model board membership transitions.
+    Require independently established stable membership and verified scope.
+    """
+    first = datetime.combine(start, time.min, timezone.utc)
+    cutoff = datetime.combine(end + timedelta(days=1), time.min, timezone.utc)
+    coverage, _ = history.coverage.for_window(first, cutoff)
+    if coverage != "verified" or not history.coverage.board_membership_stable:
+        return [], "Cumulative flow withheld: verified interval population and stable board membership are required."
+    if (end - start).days >= 366:
+        return [], "Cumulative flow is limited to 366 daily observations."
+    done, wip, backlog = (status_keys(group, normalize_aliases=False)
+                          for group in (completed_statuses, wip_statuses, backlog_statuses))
+    rows, cursor = [], start
+    while cursor <= end:
+        boundary = datetime.combine(cursor + timedelta(days=1), time.min, timezone.utc)
+        counts = dict(backlog=0, wip=0, done=0)
+        for issue in history.issues:
+            state = issue.at(boundary, inclusive=False)
+            if state is None:
+                continue
+            key = status_key(state.status, normalize_aliases=False)
+            if key in done:
+                counts["done"] += 1
+            elif key in wip:
+                counts["wip"] += 1
+            elif key in backlog:
+                counts["backlog"] += 1
+            else:
+                return [], "Cumulative flow withheld: an issue has an unmapped day-end workflow status."
+        rows.append(dict(date=cursor.isoformat(), cutoff=boundary.isoformat(), **counts))
+        cursor += timedelta(days=1)
+    return rows, None

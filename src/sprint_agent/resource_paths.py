@@ -8,6 +8,10 @@ _RESOURCE_FILES = (
     Path("config") / "teams.example.json",
     Path("data") / "sample" / "issues.json",
     Path("templates") / "report.html",
+    Path("templates") / "comparison.html",
+    Path("templates") / "forecast.html",
+    Path("templates") / "portfolio.html",
+    Path("data") / "sample" / "history.json",
 )
 
 

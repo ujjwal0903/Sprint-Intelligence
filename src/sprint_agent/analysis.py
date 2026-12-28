@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
 from .history import HistoryUnavailable, check_snapshot_coverage
-from .historical_metrics import scrum_history, kanban_history
+from .historical_metrics import scrum_history, kanban_history, kanban_cumulative_flow
 from .health import assess, lifecycle_evidence
 from .metrics import calculate_sprint_metrics
 from .kanban_metrics import calculate_kanban_metrics, generate_kanban_insights
@@ -44,6 +44,9 @@ def historical_metrics(history, team: dict, issues: list[dict],
                 datetime.combine(end + timedelta(days=1), time.min, timezone.utc))
             metrics["coverage"] = state
             metrics["coverage_reasons"] = list(reasons)
+            metrics["daily_flow"], metrics["daily_flow_notice"] = kanban_cumulative_flow(
+                history, start, end, completed_statuses=team["completed_statuses"],
+                wip_statuses=team["wip_statuses"], backlog_statuses=team["backlog_statuses"])
             if state != "verified":
                 warnings.append("Historical flow figures describe supplied issue histories, not verified board totals: "
                                 + " ".join(reasons))
@@ -121,7 +124,9 @@ def build_facts(issues, team, source, sprint_id, start, end, metrics, history, n
                                  denominator=denom, reason=reason, refs=["history"] if history else []))
     return dict(schema_version=1, definition_version=1,
                 scope=dict(project=team["project_key"], board_type=team["board_type"], source=source,
-                           sprint_id=sprint_id, start=start.isoformat() if start else None, end=end.isoformat() if end else None,
+                           sprint_id=sprint_id,
+                           start=start.isoformat() if start else history.get("selected", {}).get("timeline", [{}])[0].get("at") if history else None,
+                           end=end.isoformat() if end else history.get("selected", {}).get("cutoff") if history else None,
                            cutoff=(history.get("selected", {}).get("cutoff") or history.get("cutoff")) if history else None,
                            capture_as_of=history.get("export_as_of") if history else None,
                            workflow_policy=policy_for(team).as_dict(), mapping_basis=team.get("workflow_mapping_basis", "configured")),

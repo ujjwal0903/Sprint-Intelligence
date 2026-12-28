@@ -28,6 +28,17 @@ jobs:
         run: python -m pytest -q
       - name: Build synthetic demo
         run: python scripts/build_demo.py --output dist
+      - name: Verify wheel install outside checkout
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip wheel --no-deps . -w "$RUNNER_TEMP/wheelhouse"
+          python -m venv "$RUNNER_TEMP/wheel-smoke"
+          "$RUNNER_TEMP/wheel-smoke/bin/python" -m pip install "$RUNNER_TEMP"/wheelhouse/sprint_intelligence-*.whl
+          mkdir -p "$RUNNER_TEMP/installed-test"
+          cd "$RUNNER_TEMP/installed-test"
+          "$RUNNER_TEMP/wheel-smoke/bin/sprint-intelligence" --project ORB --sprint 1403 --no-charts
+          "$RUNNER_TEMP/wheel-smoke/bin/sprint-intelligence" --batch-manifest "$RUNNER_TEMP/wheel-smoke/share/sprint-intelligence/config/portfolio.example.json" --no-charts
+          test -f output/index.html
       - name: Upload demo artifact
         if: matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4

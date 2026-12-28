@@ -40,6 +40,8 @@ def replay(issue, log, sprints, estimate, as_of, status_names=None):
     def status_name(status_id, label):
         # Captured workflow names are authoritative for known stable Jira IDs;
         # historical workflow mapping itself is not claimed to be verified.
+        if status_id is not None and status_names and str(status_id) not in status_names:
+            return f"Unmapped status ID {status_id} ({label})"
         return status_names.get(str(status_id), label)
 
     key, fields = issue["key"], issue["fields"]

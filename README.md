@@ -150,6 +150,29 @@ The application runs without any model, credentials, or new dependencies. An ext
 
 Re-run the **same** detail request and exact inputs with `--narrative-plan <private-plan.json>`. For example, `python main.py --project ORB --sprint 1403 --narrative-plan data/private/plan.json`. The plan is rejected if its fingerprint differs, an ID is unknown/duplicated, it contains extra text/fields, or it attempts to suppress all available priorities. The report marks externally selected priorities. Numeric statements and actions are deterministic and the model never changes metrics, warnings or forecasts. No automatic model call, publishing or Jira write occurs.
 
+## Phase 8: repeatable leadership portfolio and advanced flow
+
+Run the complete review batch locally with a manifest of explicit reporting scopes:
+
+```powershell
+python main.py --batch-manifest config/portfolio.example.json
+```
+
+The example is synthetic and covers Orbit, Nova and Flow. For private canonical exports, keep a separate manifest in `data/private/`, with each item specifying `source: "jira"`, `id`, `project`, either `sprint` or inclusive UTC `from` and `to`, and local relative or absolute paths `config`, `jira_data` and optional `history_data`. For example:
+
+```json
+{"schema_version": 1, "reports": [
+  {"id": "team-alpha", "source": "jira", "project": "ALPHA", "sprint": "42", "config": "teams.json", "jira_data": "alpha-issues.json", "history_data": "alpha-history.json"},
+  {"id": "team-flow", "source": "jira", "project": "FLOW", "from": "2026-12-01", "to": "2026-12-14", "config": "teams.json", "jira_data": "flow-issues.json"}
+]}
+```
+
+The app stages and fingerprints every input, renders the reports, individual facts and narratives, then publishes one private portfolio with links to evidence and decisions. Any broken input aborts the entire run without hiding older runs. Each row identifies board method, source, scope, capture and cutoff, data quality and separately scoped facts; the view intentionally makes no cross-team story-point sums, rankings or delivery totals. `--no-charts` makes routine batches lightweight. The CLI exits nonzero on failure. CI also builds and installs the wheel into a clean environment, then executes a detail and batch report outside the checkout.
+
+For repeatable automation, use this single command in a local scheduler (Windows Task Scheduler or equivalent) with the working directory set to the repository and its Python environment. Capture fresh read-only MCP evidence separately; this tool does not fetch Jira, schedule external tasks, publish reports or overwrite prior runs. A rerun of old captures is a reproducible historical report, not a fresh status check. Keep private manifests and archives ignored by Git; Pages still uses bundled samples only.
+
+Kanban cumulative flow is an evidence-gated daily-state chart. An independent manifest must verify the selected interval and explicitly attest `inventory.board_membership_stable: true` (all relevant issues remain in the same board scope during their lifetime within the interval). The existing canonical Kanban model does not represent board membership changes. If that cannot be established, or an unmapped day-end status occurs, the CFD is withheld rather than invented. The chart is daily backlog/WIP/Done at the UTC day-end cutoff, not cumulative delivery count: a reopen may reduce Done. Up to 366 daily observations are supported. Existing cycle-time and throughput rules are unchanged.
+
 ## Problem and goals
 
 Agile reports often mix incomplete issue data, changing sprint membership, and subjective interpretation. This project separates retrieval from analysis: Jira MCP supplies data, Python validates and calculates metrics, and Jinja2 renders the report. The LLM may orchestrate or summarize, but it is not the source of numerical results.
