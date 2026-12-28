@@ -1,5 +1,8 @@
 """Private run storage and offline report catalogue."""
 from datetime import datetime, timezone
+from contextlib import contextmanager
+from hashlib import sha256
+import shutil
 from html import escape, unescape
 import json
 import os
@@ -42,6 +45,60 @@ def new_run(root: Path) -> Path:
     return folder
 
 
+
+def _run_manifest(folder):
+    """Inventory a fully rendered private run before atomic publication."""
+    reports, inputs, facts, artifacts = [], {}, [], {}
+    for path in sorted(folder.iterdir()):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Run contains an unexpected path")
+        digest = sha256(path.read_bytes()).hexdigest()
+        if path.suffix == ".html":
+            with path.open(encoding="utf-8", errors="strict") as stream:
+                title = re.search(r"<title>(.*?)</title>", stream.read(4096), re.I | re.S)
+            if title is None:
+                raise ValueError(f"Missing report title: {path.name}")
+            reports.append(dict(path=path.name, title=unescape(title[1]), sha256=digest))
+        elif path.name.startswith("facts") and path.suffix == ".json":
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if value.get("schema_version") != 1 or not isinstance(value.get("metric_facts"), list):
+                raise ValueError("Invalid analysis facts")
+            associated = "report.html" if path.name == "facts.json" else path.stem.removeprefix("facts-") + ".html"
+            if not (folder / associated).is_file():
+                raise ValueError("Analysis facts have no associated report")
+            facts.append(dict(path=path.name, report=associated, scope=value["scope"], sha256=digest))
+        elif path.name in {"issues.json", "teams.json", "history.json", "evidence.json", "request.json"}:
+            inputs[path.name] = digest
+        elif path.suffix == ".json":
+            artifacts[path.name] = digest
+    if not reports:
+        raise ValueError("No report was rendered")
+    # JSON reports and facts are public-facing within this private archive only.
+    return dict(schema_version=1, analysis_definition_version=1, reports=reports,
+                facts=facts, input_fingerprints=inputs, artifact_fingerprints=artifacts)
+
+
+@contextmanager
+def staged_run(root: Path):
+    """Write outside catalogue discovery; publish by same-filesystem rename."""
+    private = root / "data/private"
+    runs = private / "runs"
+    staging = private / ".staging"
+    runs.mkdir(parents=True, exist_ok=True)
+    staging.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + "-" + uuid4().hex[:8]
+    stage, target = staging / stamp, runs / stamp
+    stage.mkdir()
+    try:
+        yield stage, target
+        save(stage / "run.json", _run_manifest(stage))
+        if target.exists():
+            raise ValueError("Run already exists")
+        stage.rename(target)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
 def save(path, value):
     with path.open("x", encoding="utf-8") as stream:
         json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
@@ -75,12 +132,26 @@ def catalogue(root: Path) -> Path:
         for path in sorted(folder.rglob("*.html"), reverse=True):
             parts = path.relative_to(folder).parts
             if (path == index or not path.resolve().is_relative_to(folder.resolve())
-                    or (folder == private and parts[0] == "runs")
+                    or (folder == private and parts[0] in {"runs", ".staging"})
                     or (folder == out and parts[0].startswith("test-"))):
                 continue
-            with path.open(encoding="utf-8", errors="replace") as stream:
-                title = re.search(r"<title>(.*?)</title>", stream.read(4096), re.I | re.S)
-            name = unescape(title[1]).split(" — ")[-1] if title else path.stem
+            title = None
+            manifest = path.parent / "run.json"
+            if folder == private / "runs" and manifest.is_file():
+                try:
+                    data = read(manifest)
+                    if data["schema_version"] != 1:
+                        continue
+                    title = next((r["title"] for r in data["reports"] if r["path"] == path.name), None)
+                    if title is None:
+                        continue  # New runs expose only indexed reports.
+                except (OSError, ValueError, TypeError, KeyError):
+                    continue
+            else:
+                with path.open(encoding="utf-8", errors="replace") as stream:
+                    match_title = re.search(r"<title>(.*?)</title>", stream.read(4096), re.I | re.S)
+                title = unescape(match_title[1]) if match_title else None
+            name = title.split(" — ")[-1] if title else path.stem
             href = quote(Path(os.path.relpath(path, out)).as_posix())
             detail = escape(" / ".join(parts))
             stamp = None

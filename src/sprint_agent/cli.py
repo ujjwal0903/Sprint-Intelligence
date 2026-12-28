@@ -2,30 +2,26 @@
 
 import argparse
 import shutil
-from tempfile import TemporaryDirectory
 import json
 import sys
 import traceback
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
 
 from sprint_agent.workflow import policy_for
+from sprint_agent.analysis import analyze
+from sprint_agent.historical_metrics import SprintFacts
 from sprint_agent.common_metrics import status_keys
-from sprint_agent.archive import catalogue, new_run, save
+from sprint_agent.archive import catalogue, staged_run, save
 from sprint_agent.board import import_board
 from sprint_agent.comparison import write_comparison
 from sprint_agent.forecast import forecast_demo
 from sprint_agent.data_processor import process_issues, sprint_identity
-from sprint_agent.insights import generate_insights
 from sprint_agent.jira_client import load_mcp_issue_export
-from sprint_agent.metrics import calculate_sprint_metrics
-from sprint_agent.history import HistoryUnavailable, check_snapshot_coverage, load_history
-from sprint_agent.health import assess, lifecycle_evidence
-from sprint_agent.historical_metrics import kanban_history, scrum_history
-from sprint_agent.kanban_metrics import calculate_kanban_metrics, generate_kanban_insights
+from sprint_agent.history import HistoryUnavailable, load_history
 from sprint_agent.report_generator import generate_report
 from sprint_agent.resource_paths import get_resource_root
 
@@ -56,6 +52,7 @@ class ReportRun:
     completed_in_period: int | None = None
     historical_metrics: dict[str, Any] | None = None
     health: dict[str, Any] | None = None
+    facts: dict[str, Any] | None = None
 
 
 def load_team_config(path: str | Path) -> list[dict[str, Any]]:
@@ -326,51 +323,6 @@ def parse_report_date(value: str | None, flag: str) -> date:
         raise ValueError(f"{flag} must be a valid YYYY-MM-DD date") from error
 
 
-def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
-                        warnings: list[str], *, sprint_id: str | None = None,
-                        start: date | None = None, end: date | None = None) -> tuple[dict | None, str | None]:
-    if path is None:
-        return None, "No lifecycle export supplied. Historical metrics are unavailable; snapshot charts remain available."
-    try:
-        history = load_history(path, team["project_key"], team["board_type"])
-        check_snapshot_coverage(history, issues)
-        if team["board_type"] == "scrum":
-            metrics = scrum_history(history, sprint_id, team["completed_statuses"], normalize_aliases=policy_for(team).aliases)
-            window = next(w for w in history.sprints if w.id == sprint_id)
-            state, reasons = history.coverage.for_window(window.start,
-                         window.end if window.closed else history.as_of)
-            metrics["coverage"] = state
-            metrics["coverage_reasons"] = list(reasons)
-            metrics["points_evidence_complete"] = history.coverage.points_complete
-            windows = {w.id: w for w in history.sprints}
-            for row in metrics["velocity"]:
-                w = windows[row["id"]]
-                row["delivery_coverage"], _ = history.coverage.for_window(w.start, w.end)
-            metrics["health_evidence"] = lifecycle_evidence(
-                history, metrics["selected"], issues, team["completed_statuses"], normalize_aliases=policy_for(team).aliases)
-            if state != "verified":
-                warnings.append("Historical figures describe supplied issue histories, not verified board totals: "
-                                + " ".join(reasons))
-        else:
-            if end == date.max:
-                raise HistoryUnavailable("The UTC cutoff of this reporting period cannot be represented.")
-            metrics = kanban_history(history, start, end, completed_statuses=team["completed_statuses"],
-                wip_statuses=team["wip_statuses"], backlog_statuses=team["backlog_statuses"])
-            state, reasons = history.coverage.for_window(
-                datetime.combine(start, time.min, timezone.utc),
-                datetime.combine(end + timedelta(days=1), time.min, timezone.utc))
-            metrics["coverage"] = state
-            metrics["coverage_reasons"] = list(reasons)
-            if state != "verified":
-                warnings.append("Historical flow figures describe supplied issue histories, not verified board totals: "
-                                + " ".join(reasons))
-        metrics["export_as_of"] = history.as_of.isoformat()
-        return metrics, None
-    except HistoryUnavailable as error:
-        warnings.append(str(error))
-        return None, str(error)
-
-
 def run_report(
     source: str = "sample",
     project: str | None = None,
@@ -384,6 +336,7 @@ def run_report(
     include_charts: bool = True,
     use_history: bool = True,
     sprint_state: str | None = None,
+    period_facts: SprintFacts | None = None,
 ) -> ReportRun:
     """Load, filter, normalize, measure, and render one sprint report."""
     if source == "sample":
@@ -437,6 +390,16 @@ def run_report(
     if team.get("workflow_mapping_basis") == "capture_time":
         warnings.append("Workflow mapping reflects capture time; summary, priority, labels, assignee and issue type are capture-time attributes, not historical state.")
 
+    lifecycle = None
+    history_notice = None
+    if history_path:
+        try:
+            lifecycle = period_facts.history if period_facts else load_history(history_path, team["project_key"], team["board_type"])
+            if lifecycle.project_key != team["project_key"] or lifecycle.board_type != team["board_type"]:
+                raise ValueError("Analysis history scope disagrees with configuration")
+        except HistoryUnavailable as error:
+            history_notice = str(error)
+
     if team["board_type"] == "kanban":
         if sprint is not None:
             raise ValueError("Kanban reports use --from and --to, not --sprint")
@@ -448,24 +411,13 @@ def run_report(
             project_records, board_type="kanban", configured_statuses=known_statuses,
         )
         warnings.extend(processing_warnings)
-        metrics, metric_warnings = calculate_kanban_metrics(
-            issues, start, end, completed_statuses=completed_statuses,
-            wip_statuses=team["wip_statuses"], backlog_statuses=team["backlog_statuses"],
-            blocked_statuses=blocked_statuses,
-        )
-        warnings.extend(metric_warnings)
-        warnings.append(
-            "Status, workload and WIP describe the supplied snapshot irrespective of the date window; "
-            "period completions use current completed status and a usable resolution date, "
-            "not complete transition history."
-        )
-        if not issues:
-            warnings.append("No valid issues were supplied for the selected board.")
-        historical, history_notice = _historical_metrics(history_path, team, issues, warnings, start=start, end=end)
+        result = analyze(issues, team, source, start=start, end=end, history=lifecycle,
+                         history_notice=history_notice, warnings=warnings)
+        metrics, historical, history_notice, warnings = result.metrics, result.historical, result.history_notice, result.warnings
         destination = generate_report(
             issues, metrics, data_quality_warnings=warnings, output_path=output_path,
             completed_statuses=completed_statuses, blocked_statuses=blocked_statuses,
-            project_key=project_key, executive_summary=generate_kanban_insights(metrics),
+            project_key=project_key, executive_summary=result.summary,
             source_label=source_label, board_type="kanban",
             period_label=f"{start.isoformat()} to {end.isoformat()} (UTC, inclusive)",
             historical=historical, history_notice=history_notice, include_charts=include_charts,
@@ -476,7 +428,7 @@ def run_report(
             completion_percentage=None, output_path=destination, warnings=tuple(warnings),
             board_type="kanban", period_start=start, period_end=end,
             wip_count=metrics["wip_count"], completed_in_period=metrics["completed_in_period"],
-            historical_metrics=historical,
+            historical_metrics=historical, facts=result.facts,
         )
 
     if from_date is not None or to_date is not None:
@@ -490,25 +442,11 @@ def run_report(
         sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses, *team.get("board_statuses", [])], normalize_aliases=aliases
     )
     warnings.extend(processing_warnings)
-    historical, history_notice = _historical_metrics(history_path, team, issues, warnings, sprint_id=sprint_id)
-    if historical is None:
-        warnings.append(
-            "Historical sprint membership is limited to the supplied issue snapshots; "
-            "complete Jira sprint-change history was not retrieved."
-        )
-    if not issues:
-        warnings.append("No valid issues were retrieved for the selected sprint.")
-
-    metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses, normalize_aliases=aliases)
-    health_evidence = historical and historical["health_evidence"]
-    if historical and source == "jira" and historical["coverage"] != "verified":
-        health_evidence = None
-    health = assess(issues, team, health_evidence, sprint_state)
-    if historical and source == "jira" and historical["coverage"] != "verified":
-        health["note"] = "Board-wide delivery health withheld: historical issue population is not verified."
-    elif historical and historical["health_evidence"] is None:
-        health["note"] = "Snapshot membership or status differs from history. Delivery health withheld."
-    executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses, normalize_aliases=aliases)
+    result = analyze(issues, team, source, sprint_id=sprint_id, history=lifecycle,
+                     history_notice=history_notice, warnings=warnings, sprint_state=sprint_state,
+                     period_facts=period_facts)
+    metrics, historical, history_notice, warnings = result.metrics, result.historical, result.history_notice, result.warnings
+    health, executive_summary = result.health, result.summary
     destination = generate_report(
         issues,
         metrics,
@@ -534,7 +472,7 @@ def run_report(
         output_path=destination,
         warnings=tuple(warnings),
         historical_metrics=historical,
-        health=health,
+        health=health, facts=result.facts,
     )
 
 
@@ -623,6 +561,7 @@ def archived_report(args, folder):
                      jira_data=issues if args.source == "jira" else None, output_path=folder / "report.html",
                      from_date=args.from_date, to_date=args.to_date, history_data=history,
                      include_charts=not args.no_charts, use_history=not args.no_history)
+    save(folder / "facts.json", run.facts)
     return run
 
 
@@ -651,11 +590,13 @@ def compare_history(args, root):
     history = load_history(source, team["project_key"], "scrum")
     if sum(s.closed for s in history.sprints) < 2:
         raise ValueError("Comparison requires at least two closed sprints")
-    folder = new_run(root)
-    shutil.copyfile(source, folder / "history.json")
-    shutil.copyfile(args.config, folder / "teams.json")
-    save(folder / "request.json", dict(source=args.source, project=team["project_key"], comparison=True))
-    return write_comparison(folder, history, team["completed_statuses"], not args.no_charts, normalize_aliases=policy_for(team).aliases)
+    with staged_run(root) as (folder, target):
+        shutil.copyfile(source, folder / "history.json")
+        shutil.copyfile(args.config, folder / "teams.json")
+        save(folder / "request.json", dict(source=args.source, project=team["project_key"], comparison=True))
+        result = write_comparison(folder, history, team["completed_statuses"], not args.no_charts,
+                                  normalize_aliases=policy_for(team).aliases)
+    return target / result.name
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -673,14 +614,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.board_export:
             print(f"Board archive: {import_board(args.board_export, root, not args.no_charts)}")
         elif not args.library:
-            private = root / "data/private"
-            private.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(dir=private) as temp:
-                run = archived_report(args, Path(temp))
-                folder = new_run(root)
-                for path in Path(temp).iterdir():
-                    path.rename(folder / path.name)
-                run = replace(run, output_path=folder / run.output_path.name)
+            with staged_run(root) as (folder, target):
+                run = archived_report(args, folder)
+            run = replace(run, output_path=target / run.output_path.name)
         print(f"Report library: {catalogue(root)}")
         if args.board_export or args.library or args.compare or args.forecast_demo:
             return 0

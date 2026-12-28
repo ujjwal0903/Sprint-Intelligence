@@ -260,7 +260,7 @@ def generate_report(
             "label": "Issue completion",
             "value": (
                 f"{completion_percentage:g}%"
-                if completion_percentage is not None
+                if completion_percentage is not None and total_issue_count
                 else "Unavailable"
             ),
         },
