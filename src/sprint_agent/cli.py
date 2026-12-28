@@ -12,6 +12,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from sprint_agent.workflow import policy_for
 from sprint_agent.common_metrics import status_keys
 from sprint_agent.archive import catalogue, new_run, save
 from sprint_agent.board import import_board
@@ -121,7 +122,9 @@ def load_team_config(path: str | Path) -> list[dict[str, Any]]:
         normalized_team["blocked_statuses"] = configured_status_list("blocked_statuses", ["Blocked"])
         if "board_statuses" in team:
             normalized_team["board_statuses"] = configured_status_list("board_statuses")
-        aliases = normalized_team["board_type"] == "scrum"
+        policy = policy_for(normalized_team)
+        normalized_team["workflow_policy"] = policy.as_dict()
+        aliases = policy.aliases
         done = status_keys(normalized_team["completed_statuses"], normalize_aliases=aliases)
         if done & status_keys(normalized_team["blocked_statuses"], normalize_aliases=aliases):
             raise ValueError(f"Team config entry {index}: completed and blocked statuses overlap")
@@ -332,7 +335,7 @@ def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
         history = load_history(path, team["project_key"], team["board_type"])
         check_snapshot_coverage(history, issues)
         if team["board_type"] == "scrum":
-            metrics = scrum_history(history, sprint_id, team["completed_statuses"])
+            metrics = scrum_history(history, sprint_id, team["completed_statuses"], normalize_aliases=policy_for(team).aliases)
             window = next(w for w in history.sprints if w.id == sprint_id)
             state, reasons = history.coverage.for_window(window.start,
                          window.end if window.closed else history.as_of)
@@ -344,7 +347,7 @@ def _historical_metrics(path: str | Path | None, team: dict, issues: list[dict],
                 w = windows[row["id"]]
                 row["delivery_coverage"], _ = history.coverage.for_window(w.start, w.end)
             metrics["health_evidence"] = lifecycle_evidence(
-                history, metrics["selected"], issues, team["completed_statuses"])
+                history, metrics["selected"], issues, team["completed_statuses"], normalize_aliases=policy_for(team).aliases)
             if state != "verified":
                 warnings.append("Historical figures describe supplied issue histories, not verified board totals: "
                                 + " ".join(reasons))
@@ -427,9 +430,12 @@ def run_report(
     if history_data is not None and not use_history:
         raise ValueError("--history-data cannot be combined with --no-history")
     history_path = (history_data if history_data is not None else DEFAULT_HISTORY_PATH if source == "sample" else None) if use_history else None
+    aliases = policy_for(team).aliases
     completed_statuses = team["completed_statuses"]
     blocked_statuses = team["blocked_statuses"]
     source_label = "synthetic sample snapshots" if source == "sample" else "canonical Jira MCP export"
+    if team.get("workflow_mapping_basis") == "capture_time":
+        warnings.append("Workflow mapping reflects capture time; summary, priority, labels, assignee and issue type are capture-time attributes, not historical state.")
 
     if team["board_type"] == "kanban":
         if sprint is not None:
@@ -481,7 +487,7 @@ def run_report(
     )
     warnings.extend(sprint_warnings)
     issues, processing_warnings = process_issues(
-        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses, *team.get("board_statuses", [])]
+        sprint_records, configured_statuses=[*completed_statuses, *blocked_statuses, *team.get("board_statuses", [])], normalize_aliases=aliases
     )
     warnings.extend(processing_warnings)
     historical, history_notice = _historical_metrics(history_path, team, issues, warnings, sprint_id=sprint_id)
@@ -493,7 +499,7 @@ def run_report(
     if not issues:
         warnings.append("No valid issues were retrieved for the selected sprint.")
 
-    metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses)
+    metrics = calculate_sprint_metrics(issues, completed_statuses, blocked_statuses, normalize_aliases=aliases)
     health_evidence = historical and historical["health_evidence"]
     if historical and source == "jira" and historical["coverage"] != "verified":
         health_evidence = None
@@ -502,7 +508,7 @@ def run_report(
         health["note"] = "Board-wide delivery health withheld: historical issue population is not verified."
     elif historical and historical["health_evidence"] is None:
         health["note"] = "Snapshot membership or status differs from history. Delivery health withheld."
-    executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses)
+    executive_summary = generate_insights(metrics, warnings, issues, blocked_statuses, normalize_aliases=aliases)
     destination = generate_report(
         issues,
         metrics,
@@ -514,7 +520,7 @@ def run_report(
         sprint_name=sprint_name,
         sprint_id=sprint_id,
         sprint_state=sprint_state,
-        health=health,
+        health=health, normalize_aliases=aliases,
         executive_summary=executive_summary,
         source_label=source_label,
         historical=historical, history_notice=history_notice, include_charts=include_charts,
@@ -649,7 +655,7 @@ def compare_history(args, root):
     shutil.copyfile(source, folder / "history.json")
     shutil.copyfile(args.config, folder / "teams.json")
     save(folder / "request.json", dict(source=args.source, project=team["project_key"], comparison=True))
-    return write_comparison(folder, history, team["completed_statuses"], not args.no_charts)
+    return write_comparison(folder, history, team["completed_statuses"], not args.no_charts, normalize_aliases=policy_for(team).aliases)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

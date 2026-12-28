@@ -163,7 +163,7 @@ def status_key(status: Any, *, normalize_aliases: bool = True) -> str:
 
 
 def _normalize_issue(
-    issue: Mapping[str, Any], board_type: str, configured_statuses: Collection[str],
+    issue: Mapping[str, Any], board_type: str, configured_statuses: Collection[str], normalize_aliases: bool,
 ) -> tuple[dict[str, Any], list[str]]:
     normalized = dict(issue)
     warnings = []
@@ -191,13 +191,14 @@ def _normalize_issue(
         normalized.pop("sprint_id", None)
         normalized.pop("sprint_name", None)
 
-    if board_type == "scrum":
+    if normalize_aliases:
         status, status_warning = normalize_status(normalized["status"])
         if status_warning and status_key(status) not in configured_statuses:
             warnings.append(f"{key}: {status_warning}")
     else:
-        # Kanban uses the board's explicit definitions, not Scrum status aliases.
         status = " ".join(normalized["status"].split())
+        if configured_statuses and status_key(status, normalize_aliases=False) not in configured_statuses:
+            warnings.append(f"{key}: unmapped workflow status '{status}' preserved")
     normalized["status"] = status
 
     points, points_warning = normalize_story_points(normalized["story_points"])
@@ -330,12 +331,13 @@ def deduplicate_issues(
 
 def process_issues(
     records: Sequence[Any], board_type: str = "scrum",
-    configured_statuses: Collection[str] = (),
+    configured_statuses: Collection[str] = (), *, normalize_aliases: bool | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Validate and normalize records, returning retained issues and warnings."""
     if board_type not in {"scrum", "kanban"}:
         raise ValueError(f"Unsupported board type: {board_type}")
-    recognized_statuses = {status_key(status) for status in configured_statuses}
+    aliases = board_type == "scrum" if normalize_aliases is None else normalize_aliases
+    recognized_statuses = {status_key(status, normalize_aliases=aliases) for status in configured_statuses}
     normalized_issues = []
     warnings = []
 
@@ -349,7 +351,7 @@ def process_issues(
             )
             continue
 
-        normalized_issue, issue_warnings = _normalize_issue(record, board_type, recognized_statuses)
+        normalized_issue, issue_warnings = _normalize_issue(record, board_type, recognized_statuses, aliases)
         normalized_issues.append(normalized_issue)
         warnings.extend(
             f"record {record_number}: {warning}" for warning in issue_warnings

@@ -9,6 +9,8 @@ from urllib.parse import quote
 from uuid import uuid4
 from functools import lru_cache
 
+from .workflow import policy_for
+
 
 def _board_preview(folder, sid, state, read):
     """Use the archived snapshot for this sprint, including its close-time status."""
@@ -16,11 +18,13 @@ def _board_preview(folder, sid, state, read):
         rows = [r for r in read(folder / "issues.json") if str(r["sprint_id"]) == sid]
         if not rows:
             return ""
-        done = read(folder / "teams.json")["teams"][0]["completed_statuses"]
+        team = read(folder / "teams.json")["teams"][0]
+        policy = policy_for(team)
+        done = policy.keys(team["completed_statuses"])
         estimates = [float(r["story_points"]) for r in rows if r.get("story_points") is not None]
         planning = state == "future"
         n = len(rows)
-        value = len(estimates) if planning else sum(r["status"] in done for r in rows)
+        value = len(estimates) if planning else sum(policy.key(r["status"]) in done for r in rows)
         label = "estimated" if planning else "completed"
         points = (f"{sum(estimates):g} known points · {n-len(estimates)} unestimated"
                   if estimates else "No story point estimates")

@@ -124,7 +124,15 @@ An optional versioned `capture_manifest` in the raw board capture (also carried 
 - `verified` means the supplied independent inventory, scope, pages and relevant field histories reconcile; it is limited to the caller-visible scope and cannot authenticate the collector's assertions. `missing` means a known key or required field is absent. `unverified` means coverage was not established (including a missing manifest, incomplete receipts or insufficient interval). No missing sprint is silently removed from the forecast sample; zero-delivery sprints with verified coverage remain. Legacy comparisons are labeled as supplied-record observations. The separate synthetic planner still works without Jira.
 - Keep raw evidence and manifests private. Do not expand the board allowlist or publish private captures. Run `python -m pytest -q tests/test_coverage.py` for the synthetic paired-omission reproduction, receipt validation and both forecast entry points.
 
-Workflow status-policy unification and shared analysis publication are deferred to 6B and 6C.
+## Phase 6B: shared workflow and timeline
+
+Every consumer uses the same configured workflow semantics. A raw Jira Scrum board (and any canonical configuration with `board_statuses`) defaults to explicit names, case/whitespace normalized but never mapped through generic Scrum aliases. The observed board statuses and, where available, stable status IDs are captured. For legacy Scrum fixtures without explicit mappings we retain the former aliases. Kanban always uses its explicit groups. A config may declare `workflow_policy: {"version": 1, "mode": "explicit"}` or `"legacy_aliases"` for Scrum. An archived history policy cannot silently be reinterpreted using another policy.
+
+A status called Resolved in QA is not completed unless the configured Done group includes it. Archive preview, detail counts, historical delivery, health and comparison/forecast use the same rule. A renamed blocked column can still use the explicitly named Blocked status; when needed the raw capture may include `workflow_overrides.blocked_statuses` containing reviewed names present on the board. Unknown historical status mappings remain visible and withhold reliable board forecasts.
+
+The board adapter checks the backward change chain, groups independent changes at the same instant and rejects ambiguous repeated edits to the same field. It derives historical snapshots via the canonical timeline reader; membership removal/re-entry and post-close reopening are time-bounded. Close includes events at the actual close timestamp. Observed status IDs resolve to captured names, but the historical workflow mapping is not asserted to be the same at all earlier times. Capture-time descriptive attributes are explicitly identified as such. No new Jira API access or dependencies.
+
+Shared analysis publication follows in Phase 6C.
 
 ## Problem and goals
 
