@@ -112,6 +112,7 @@ def generate_report(
     sprint_state: str | None = None,
     health: Mapping[str, Any] | None = None,
     normalize_aliases: bool | None = None,
+    narrative: Mapping[str, Any] | None = None,
 ) -> Path:
     """Render a local, self-contained HTML report and return its output path.
 
@@ -357,7 +358,7 @@ def generate_report(
         health=health,
         kanban=kanban,
         historical=historical,
-        history_notice=history_notice,
+        history_notice=history_notice, narrative=narrative,
         chart_divs=chart_divs,
         sprint_names=sprint_names,
         project_keys=project_keys,

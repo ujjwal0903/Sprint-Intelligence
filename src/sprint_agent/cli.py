@@ -13,6 +13,7 @@ from typing import Any, TextIO
 
 from sprint_agent.workflow import policy_for
 from sprint_agent.analysis import analyze
+from sprint_agent.narrative import build_narrative
 from sprint_agent.historical_metrics import SprintFacts
 from sprint_agent.common_metrics import status_keys
 from sprint_agent.archive import catalogue, staged_run, save
@@ -53,6 +54,7 @@ class ReportRun:
     historical_metrics: dict[str, Any] | None = None
     health: dict[str, Any] | None = None
     facts: dict[str, Any] | None = None
+    narrative: dict[str, Any] | None = None
 
 
 def load_team_config(path: str | Path) -> list[dict[str, Any]]:
@@ -337,6 +339,7 @@ def run_report(
     use_history: bool = True,
     sprint_state: str | None = None,
     period_facts: SprintFacts | None = None,
+    narrative_plan: dict | None = None,
 ) -> ReportRun:
     """Load, filter, normalize, measure, and render one sprint report."""
     if source == "sample":
@@ -414,13 +417,14 @@ def run_report(
         result = analyze(issues, team, source, start=start, end=end, history=lifecycle,
                          history_notice=history_notice, warnings=warnings)
         metrics, historical, history_notice, warnings = result.metrics, result.historical, result.history_notice, result.warnings
+        narrative = build_narrative(result.facts, narrative_plan)
         destination = generate_report(
             issues, metrics, data_quality_warnings=warnings, output_path=output_path,
             completed_statuses=completed_statuses, blocked_statuses=blocked_statuses,
             project_key=project_key, executive_summary=result.summary,
             source_label=source_label, board_type="kanban",
             period_label=f"{start.isoformat()} to {end.isoformat()} (UTC, inclusive)",
-            historical=historical, history_notice=history_notice, include_charts=include_charts,
+            historical=historical, history_notice=history_notice, include_charts=include_charts, narrative=narrative,
         )
         return ReportRun(
             project_key=project_key, sprint_name=None,
@@ -428,7 +432,7 @@ def run_report(
             completion_percentage=None, output_path=destination, warnings=tuple(warnings),
             board_type="kanban", period_start=start, period_end=end,
             wip_count=metrics["wip_count"], completed_in_period=metrics["completed_in_period"],
-            historical_metrics=historical, facts=result.facts,
+            historical_metrics=historical, facts=result.facts, narrative=narrative,
         )
 
     if from_date is not None or to_date is not None:
@@ -447,6 +451,7 @@ def run_report(
                      period_facts=period_facts)
     metrics, historical, history_notice, warnings = result.metrics, result.historical, result.history_notice, result.warnings
     health, executive_summary = result.health, result.summary
+    narrative = build_narrative(result.facts, narrative_plan)
     destination = generate_report(
         issues,
         metrics,
@@ -461,7 +466,7 @@ def run_report(
         health=health, normalize_aliases=aliases,
         executive_summary=executive_summary,
         source_label=source_label,
-        historical=historical, history_notice=history_notice, include_charts=include_charts,
+        historical=historical, history_notice=history_notice, include_charts=include_charts, narrative=narrative,
     )
     return ReportRun(
         project_key=project_key,
@@ -472,7 +477,7 @@ def run_report(
         output_path=destination,
         warnings=tuple(warnings),
         historical_metrics=historical,
-        health=health, facts=result.facts,
+        health=health, facts=result.facts, narrative=narrative,
     )
 
 
@@ -519,6 +524,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-history", action="store_true", help="Generate snapshot-only analytics")
     parser.add_argument("--no-charts", action="store_true", help="Generate a lightweight report without Plotly figures")
     modes = parser.add_mutually_exclusive_group()
+    parser.add_argument("--narrative-plan", type=Path, help="Optional candidate-selection JSON tied to exact facts")
     modes.add_argument("--forecast-demo", action="store_true", help="Try capacity planning with synthetic history")
     modes.add_argument("--compare", action="store_true", help="Compare closed Scrum sprints in a history export")
     modes.add_argument("--board-export", type=Path, help="Import authorized MCP board evidence and report every sprint")
@@ -557,11 +563,18 @@ def archived_report(args, folder):
         history = folder / "history.json"
     save(folder / "request.json", dict(source=args.source, project=args.project, sprint=args.sprint,
                                       start=args.from_date, end=args.to_date, charts=not args.no_charts))
+    plan = None
+    if args.narrative_plan:
+        plan = json.loads(args.narrative_plan.read_text(encoding="utf-8"))
+        if not isinstance(plan, dict):
+            raise ValueError("Narrative plan must be a JSON object")
+        save(folder / "narrative-plan.json", plan)
     run = run_report(source=args.source, project=args.project, sprint=args.sprint, config_path=config,
                      jira_data=issues if args.source == "jira" else None, output_path=folder / "report.html",
                      from_date=args.from_date, to_date=args.to_date, history_data=history,
-                     include_charts=not args.no_charts, use_history=not args.no_history)
+                     include_charts=not args.no_charts, use_history=not args.no_history, narrative_plan=plan)
     save(folder / "facts.json", run.facts)
+    save(folder / "narrative.json", run.narrative)
     return run
 
 
@@ -607,6 +620,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.library = True
     try:
         root = Path.cwd()
+        if args.narrative_plan and (args.forecast_demo or args.compare or args.board_export or args.library):
+            raise ValueError("--narrative-plan applies to one detail report only")
         if args.forecast_demo:
             print(f"Synthetic planner: {forecast_demo(root, not args.no_charts)}")
         elif args.compare:
