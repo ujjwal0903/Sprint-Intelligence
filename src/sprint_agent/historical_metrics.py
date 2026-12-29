@@ -7,6 +7,7 @@ from typing import Any
 
 from .common_metrics import status_keys
 from .data_processor import status_key
+from .workflow import history_aliases
 from .history import HistoryUnavailable, ProjectHistory, SprintWindow, State, is_done
 
 
@@ -19,7 +20,7 @@ def _known_points(states: list[State]) -> tuple[int | float, int]:
     return sum(values), len(values)
 
 
-def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -> dict[str, Any]:
+def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str], *, normalize_aliases: bool = True) -> dict[str, Any]:
     cutoff = window.end if window.closed else history.as_of
     if cutoff < window.start:
         raise HistoryUnavailable("Selected sprint has not begun in the supplied history.")
@@ -34,7 +35,7 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         if is_planned:
             planned_keys.append(issue.key)
             initial.append(before)
-            initial_done += is_done(before, done, aliases=True)
+            initial_done += is_done(before, done, aliases=normalize_aliases)
         previous = before
         last_done = None
         finished_in_sprint = False
@@ -43,8 +44,8 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         for at, state in issue.entries:
             if at > cutoff:
                 break
-            now_done = is_done(state, done, aliases=True)
-            if now_done and not is_done(prev_status, done, aliases=True):
+            now_done = is_done(state, done, aliases=normalize_aliases)
+            if now_done and not is_done(prev_status, done, aliases=normalize_aliases):
                 last_done = at
                 finished_in_sprint = _member(state, window.id)
             prev_status = state
@@ -58,15 +59,15 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
             if was_in and now_in and previous.points != state.points:
                 estimate_changes += 1
             deltas[at][0] += int(now_in) - int(was_in)
-            deltas[at][1] += int(now_in and now_done) - int(was_in and is_done(previous, done, aliases=True))
+            deltas[at][1] += int(now_in and now_done) - int(was_in and is_done(previous, done, aliases=normalize_aliases))
             previous = state
         after = issue.at(cutoff)
         if _member(after, window.id):
             final.append(after)
-            if not is_done(after, done, aliases=True):
+            if not is_done(after, done, aliases=normalize_aliases):
                 unfinished_keys.append(issue.key)
             # Exclude items already Done before this sprint unless re-completed within it.
-            if is_done(after, done, aliases=True) and finished_in_sprint and last_done and window.start < last_done <= cutoff:
+            if is_done(after, done, aliases=normalize_aliases) and finished_in_sprint and last_done and window.start < last_done <= cutoff:
                 delivered.append(after)
                 delivered_keys.append(issue.key)
                 planned_delivered += int(is_planned)
@@ -98,14 +99,15 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
     }
 
 
-def scrum_history(history: ProjectHistory, sprint_id: str | None, completed_statuses: list[str]) -> dict[str, Any]:
+def scrum_history(history: ProjectHistory, sprint_id: str | None, completed_statuses: list[str], *, normalize_aliases: bool | None = None) -> dict[str, Any]:
     selected = next((s for s in history.sprints if s.id == sprint_id), None)
     if selected is None:
         raise HistoryUnavailable("Sprint start/end metadata is missing; commitment and burnup are unavailable.")
-    done = status_keys(completed_statuses)
-    active = _sprint_row(history, selected, done)
+    normalize_aliases = history_aliases(history, normalize_aliases)
+    done = status_keys(completed_statuses, normalize_aliases=normalize_aliases)
+    active = _sprint_row(history, selected, done, normalize_aliases=normalize_aliases)
     # Closed iterations only, up to the selected iteration; never leak later sprints.
-    velocity = [_sprint_row(history, s, done) for s in history.sprints
+    velocity = [_sprint_row(history, s, done, normalize_aliases=normalize_aliases) for s in history.sprints
                 if s.closed and s.start <= selected.start and s.end <= (selected.end if selected.closed else history.as_of)]
     return {"type": "scrum", "selected": active, "velocity": velocity}
 

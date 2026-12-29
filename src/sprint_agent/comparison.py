@@ -8,6 +8,7 @@ from .forecast import write_forecast
 from .common_metrics import status_keys
 from .historical_metrics import _sprint_row
 from .history import ProjectHistory
+from .workflow import history_aliases
 from .resource_paths import get_resource_root
 
 
@@ -15,14 +16,15 @@ def percent(num, denom):
     return 100 * num / denom if denom else None
 
 
-def comparison_rows(history: ProjectHistory, completed_statuses):
+def comparison_rows(history: ProjectHistory, completed_statuses, *, normalize_aliases=None):
     if history.board_type != "scrum":
         raise ValueError("Sprint comparisons require Scrum history")
     windows = sorted((s for s in history.sprints if s.closed), key=lambda s: (s.end, int(s.id)))
-    done = status_keys(completed_statuses)
+    normalize_aliases = history_aliases(history, normalize_aliases)
+    done = status_keys(completed_statuses, normalize_aliases=normalize_aliases)
     rows = []
     for window in windows:
-        r = _sprint_row(history, window, done)
+        r = _sprint_row(history, window, done, normalize_aliases=normalize_aliases)
         prior = next((row for row in reversed(rows) if row["end"] <= window.start), None)
         carry = (sorted(set(prior["unfinished_keys"]).intersection(r["planned_keys"]))
                  if prior else None)
@@ -52,8 +54,8 @@ def comparison_rows(history: ProjectHistory, completed_statuses):
     return [{**row, "start": row["start"].isoformat(), "end": row["end"].isoformat()} for row in rows]
 
 
-def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, charts=True, *, board=False):
-    rows = comparison_rows(history, completed_statuses)
+def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, charts=True, *, board=False, normalize_aliases=None):
+    rows = comparison_rows(history, completed_statuses, normalize_aliases=normalize_aliases)
     if len(rows) < 2:
         if board:
             write_forecast(folder, history.project_key, rows, history.as_of.isoformat(), charts=charts)
