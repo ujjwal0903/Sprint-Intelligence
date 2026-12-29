@@ -5,6 +5,7 @@ import re
 
 from .archive import new_run, save
 from .history import timestamp
+from .coverage import assess_manifest
 
 SITE = "https://ujjwalsinghal0903.atlassian.net"
 
@@ -36,12 +37,12 @@ def replay(issue, log, sprints, estimate, as_of):
     key, fields = issue["key"], issue["fields"]
     created = timestamp(fields["created"])
     custom = fields["customFields"]
-    sprint_field = custom.get("Sprint", {})
-    memberships = sprint_field.get("value") or []
+    sprint_field = custom["Sprint"]
+    memberships = sprint_field["value"] or []
     require(all(s["boardId"] == 1 and s["id"] in sprints for s in memberships), "Foreign sprint")
+    estimate_field = next((x for x in custom.values() if x.get("id") == estimate and "value" in x), None)
     current = dict(status=fields["status"]["name"],
-                   story_points=points(next((x.get("value") for x in custom.values()
-                                             if x["id"] == estimate), None)),
+                   story_points=points(estimate_field["value"]) if estimate_field else None,
                    sprint_ids=sorted(s["id"] for s in memberships))
     changes = []
     resolution = None
@@ -59,7 +60,7 @@ def replay(issue, log, sprints, estimate, as_of):
                 before, after = ids(item.get("from")), ids(item.get("to"))
                 require(set(before + after) <= sprints.keys(), "Unknown sprint in changelog")
                 changes.append((at, "sprint_ids", before, after))
-            elif field == estimate:
+            elif field == estimate and estimate_field is not None:
                 changes.append((at, "story_points", *(points(item.get(k, item.get(k+"String")))
                                                        for k in ("from", "to"))))
             elif field == "resolution":
@@ -135,10 +136,25 @@ def normalize(data):
             and len(logs) == len(issues)
             and set(logs) == {i["key"] for i in issues}, "Incomplete board or missing changelogs")
     histories, rows = [], []
+    unknown_memberships, unknown_estimates = [], []
+    require(len({i["key"] for i in issues}) == len(issues), "Duplicate board issue")
     for issue in issues:
         key = issue["key"]
         require(re.fullmatch("SCRUM-[0-9]+", key) and issue["fields"]["project"]["key"] == "SCRUM",
                 "Foreign issue")
+        page(logs[key])  # Even excluded issues must retain complete raw page evidence.
+        custom = issue["fields"].get("customFields", {})
+        sprint_field = custom.get("Sprint")
+        if (not isinstance(sprint_field, dict) or "value" not in sprint_field
+                or not isinstance(sprint_field.get("id"), str) or not sprint_field["id"]):
+            # Absence is not evidence of an empty membership. Keep the raw issue
+            # in evidence.json; do not manufacture canonical sprint snapshots.
+            unknown_memberships.append(key)
+            continue
+        require(sprint_field["value"] is None or isinstance(sprint_field["value"], list),
+                "Invalid Sprint field")
+        if not any(x.get("id") == estimate and "value" in x for x in custom.values()):
+            unknown_estimates.append(key)
         history, snapshots = replay(issue, logs[key], sprints, estimate, as_of)
         histories.append(history)
         previous = None
@@ -149,8 +165,15 @@ def normalize(data):
             if sprints[row["sprint_id"]]["state"] == "closed":
                 previous = row
             rows.append(row)
+    manifest = data.get("capture_manifest")
+    coverage = assess_manifest(manifest, "SCRUM", as_of, [i["key"] for i in issues],
+                               len(sprints), unknown_memberships=unknown_memberships,
+                               unknown_estimates=unknown_estimates, raw=data)
     project = dict(project_key="SCRUM", board_type="scrum", complete=True, as_of=data["as_of"],
-                   sprints=windows, issues=histories)
+                   sprints=windows, issues=histories, capture_manifest=manifest,
+                   captured_sprint_count=len(sprints), unknown_memberships=unknown_memberships,
+                   unknown_estimates=unknown_estimates,
+                   capture_validation_issues=list(coverage.reasons))
     return {"teams": [team]}, rows, {"schema_version": 1, "projects": [project]}
 
 

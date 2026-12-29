@@ -28,8 +28,11 @@ def comparison_rows(history: ProjectHistory, completed_statuses):
                  if prior else None)
         planned, scope = r["planned_issues"], r["final_scope"]
         delivered = r["delivered_issues"]
+        coverage, coverage_reasons = history.coverage.for_window(window.start, window.end)
         rows.append(dict(
             id=window.id, name=window.name, start=window.start, end=window.end,
+            delivery_coverage=coverage, coverage_reasons=list(coverage_reasons),
+            points_supported=coverage == "verified" and history.coverage.points_complete,
             duration=(window.end-window.start).total_seconds()/3600,
             planned=planned, scope=scope, delivered=delivered,
             planned_done=r["planned_delivered"], commitment=percent(r["planned_delivered"], planned),
@@ -58,7 +61,8 @@ def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, 
     for row in rows:
         report = folder / f"closed-{row['id']}.html"
         row["report"] = report.name if report.is_file() else None
-    data = dict(project=history.project_key, as_of=history.as_of.isoformat(), rows=rows)
+    data = dict(project=history.project_key, as_of=history.as_of.isoformat(), rows=rows,
+                limited=any(row["delivery_coverage"] != "verified" for row in rows))
     root = get_resource_root(__file__, Path(__file__).resolve().parents[2])
     env = Environment(loader=FileSystemLoader(root / "templates"), autoescape=True, undefined=StrictUndefined)
     html = env.get_template("comparison.html").render(data=data, charts=charts)

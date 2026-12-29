@@ -14,7 +14,9 @@ def lifecycle_evidence(history: ProjectHistory, row, issues, completed):
     states = {}
     reopened, repeated, ages = [], [], {}
     done = status_keys(completed)
-    prior = [w for w in history.sprints if w.closed and w.end <= window.start]
+    prior = [w for w in history.sprints if w.closed and w.end <= window.start
+             and (history.coverage.state != "verified" or
+                  history.coverage.for_window(w.start, w.end)[0] == "verified")]
     for issue in history.issues:
         final = issue.at(cutoff)
         if final is None or window.id not in final.sprint_ids:

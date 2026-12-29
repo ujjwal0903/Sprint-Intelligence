@@ -36,12 +36,17 @@ def _simulate(values):
     return results
 
 
-def forecast(rows):
+def forecast(rows, *, synthetic=False):
     """Rows must come from comparison_rows, with actual end timestamps in UTC."""
     recent = sorted(rows, key=lambda r: datetime.fromisoformat(r["end"]))[-MAX_HISTORY:]
     reasons = []
     if len(recent) < MIN_HISTORY:
         reasons.append(f"Need at least {MIN_HISTORY} closed sprints. Found {len(recent)}.")
+    uncertain = [r for r in recent if r.get("delivery_coverage") != "verified"]
+    if uncertain and not synthetic:
+        reasons.append("Historical delivery coverage is not verified for: " +
+                       ", ".join(r["name"] for r in uncertain) + ".")
+        reasons.extend(dict.fromkeys(reason for r in uncertain for reason in r.get("coverage_reasons", [])))
     durations = [r["duration"] / 24 for r in recent]
     if any(d < 5 or d > 31 for d in durations):
         reasons.append("Each sprint must last 5 to 31 calendar days.")
@@ -59,18 +64,19 @@ def forecast(rows):
     if reasons:
         return result
     result["models"]["issues"] = _simulate([r["delivered"] for r in recent])
-    if all(r["delivered_estimated"] == r["delivered"] and r["points"] is not None for r in recent):
+    if all(r["delivered_estimated"] == r["delivered"] and r["points"] is not None
+           and (synthetic or r.get("points_supported") is True) for r in recent):
         if any(r["points"] > 0 for r in recent):
             result["models"]["points"] = _simulate([r["points"] for r in recent])
         else:
             result["points_notice"] = "No positive point totals were observed."
     else:
-        result["points_notice"] = "Point forecasts require estimates on every delivered issue."
+        result["points_notice"] = "Point forecasts require verified estimate evidence and estimates on every delivered issue."
     return result
 
 
 def write_forecast(folder: Path, project, rows, as_of, *, demo=False, charts=True):
-    data = dict(project=project, as_of=as_of, demo=demo, **forecast(rows))
+    data = dict(project=project, as_of=as_of, demo=demo, **forecast(rows, synthetic=demo))
     root = get_resource_root(__file__, Path(__file__).resolve().parents[2])
     env = Environment(loader=FileSystemLoader(root / "templates"), autoescape=True, undefined=StrictUndefined)
     html = env.get_template("forecast.html").render(

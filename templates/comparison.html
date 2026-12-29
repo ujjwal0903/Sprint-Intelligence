@@ -42,6 +42,7 @@ th,td{padding:8px 5px;font-size:12px}select{width:100%}strong{font-size:23px}}
 <h1>{{ data.project }} · Sprint comparison</h1>
 <p>{{ data.rows|length }} closed sprints · Captured {{ data.as_of }} · UTC</p></div></header>
 <main>
+{% if data.limited %}<p class="note">Limited evidence: these comparisons describe supplied issue histories, not verified board-wide delivery. The capacity forecast is withheld if any selected sprint lacks verified coverage.</p>{% endif %}
 {% if data.rows|length < 3 or data.rows|selectattr("duration","lt",1)|list %}
 <p class="note">Short or limited history. Use these results to review delivery, not to forecast capacity.</p>
 {% endif %}

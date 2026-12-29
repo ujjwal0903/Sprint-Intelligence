@@ -69,6 +69,7 @@ article{margin-bottom:4px}section,article{padding:15px}.grid+section{margin-top:
 <noscript>Enable JavaScript to explore the offline scenarios or download the data below.</noscript>
 {% endif %}
 <section><h2>Historical inputs</h2>
+{% if not data.demo and not data.ready %}<p class="notice">Counts below describe supplied histories only where coverage is unverified; they are not forecast inputs.</p>{% endif %}
 <div class="scroll"><table><thead><tr><th>Sprint</th><th>Days</th><th>Delivered issues</th><th>Known points</th><th>Estimated deliveries</th></tr></thead>
 <tbody>{% for row in data.history %}<tr><th scope="row">{{ row.name }}</th><td>{{ "%.3g"|format(row.duration / 24) }}</td><td>{{ row.delivered }}</td><td>{{ row.points if row.points is not none else "—" }}</td><td>{{ row.delivered_estimated }} / {{ row.delivered }}</td></tr>{% endfor %}</tbody></table></div>
 </section>
