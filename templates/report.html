@@ -437,6 +437,11 @@
         {% endfor %}
       </div>
       <p class="card kpi-note-panel">Historical cutoff: immediately before {{ historical.cutoff }} (exclusive UTC). Throughput counts unique issues Done at cutoff whose final completion entry occurred in the window. Cycle time is elapsed calendar time from first WIP entry to final completion, including rework. Aging is elapsed time from first WIP entry to cutoff for items in WIP. P85 uses nearest rank; {{ historical.missing_starts }} completion(s) lacked a recorded WIP start. Unmapped statuses are not guessed.</p>
+      {% if historical.daily_flow_notice is defined and historical.daily_flow_notice %}
+      <p class="card kpi-note-panel">{{ historical.daily_flow_notice }}</p>
+      {% elif historical.daily_flow is defined and historical.daily_flow %}
+      <p class="card kpi-note-panel">Cumulative flow shows daily state counts immediately before next midnight UTC; Done may decrease after reopening. It is not cumulative delivery throughput.</p>
+      {% endif %}
       <div class="content-grid">
         <div class="panel table-wrap"><h3>Cycle time observations</h3>
           {% if historical.cycle_times %}<table><thead><tr><th>Issue</th><th>Finished (UTC)</th><th>Days</th></tr></thead><tbody>{% for row in historical.cycle_times %}<tr><td>{{ row.key }}</td><td>{{ row.finished_at }}</td><td>{{ "%.2f"|format(row.days) }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty-state">No cycle-time observations.</p>{% endif %}

@@ -14,6 +14,7 @@ class Coverage:
     start: datetime | None = None
     end: datetime | None = None
     points_complete: bool = False
+    board_membership_stable: bool = False
 
     def for_window(self, start, end):
         if self.state != "verified":
@@ -155,4 +156,5 @@ def assess_manifest(manifest, project, as_of, issue_keys, sprint_count, *,
         reasons.append("Status or sprint membership evidence unavailable: " + ", ".join(sorted(unknown)))
     points = not unknown_estimates and all("story_points" in fields.get(k, []) for k in actual)
     return Coverage("missing" if missing else "unverified" if reasons else "verified",
-                    tuple(reasons), begin, through, points)
+                    tuple(reasons), begin, through, points,
+                    inv.get("board_membership_stable") is True)

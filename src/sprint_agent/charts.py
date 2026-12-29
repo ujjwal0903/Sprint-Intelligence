@@ -91,6 +91,14 @@ def kanban_figures(history: dict) -> list[go.Figure]:
         scatter.add_hline(y=history["median_cycle_days"], line_dash="dash", annotation_text="Median")
         results.append(_layout(scatter, "Cycle time by completion", x="Completion time (UTC)", y="Elapsed calendar days"))
     results.extend(age_figures(history["ages"]))
+    if history.get("daily_flow"):
+        flow = go.Figure()
+        for field, label in (("done", "Done at day end"), ("wip", "WIP at day end"), ("backlog", "Backlog at day end")):
+            flow.add_scatter(x=[r["date"] for r in history["daily_flow"]],
+                             y=[r[field] for r in history["daily_flow"]],
+                             name=label, mode="lines", line_shape="hv", stackgroup="flow")
+        results.append(_layout(flow, "Cumulative flow — daily state counts (verified stable scope)",
+                               x="UTC day", y="In-scope issues"))
     return results
 
 

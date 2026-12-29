@@ -527,6 +527,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--narrative-plan", type=Path, help="Optional candidate-selection JSON tied to exact facts")
     modes.add_argument("--forecast-demo", action="store_true", help="Try capacity planning with synthetic history")
     modes.add_argument("--compare", action="store_true", help="Compare closed Scrum sprints in a history export")
+    modes.add_argument("--batch-manifest", type=Path, help="Build a private leadership portfolio from explicit local captures")
     modes.add_argument("--board-export", type=Path, help="Import authorized MCP board evidence and report every sprint")
     modes.add_argument("--library", action="store_true", help="Rebuild the local report library")
     parser.add_argument(
@@ -620,12 +621,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.library = True
     try:
         root = Path.cwd()
-        if args.narrative_plan and (args.forecast_demo or args.compare or args.board_export or args.library):
+        if args.narrative_plan and (args.forecast_demo or args.compare or args.board_export or args.batch_manifest or args.library):
             raise ValueError("--narrative-plan applies to one detail report only")
         if args.forecast_demo:
             print(f"Synthetic planner: {forecast_demo(root, not args.no_charts)}")
         elif args.compare:
             print(f"Comparison: {compare_history(args, root)}")
+        elif args.batch_manifest:
+            if args.project or args.sprint or args.from_date or args.to_date or args.jira_data or args.history_data or args.output or args.no_history or args.source != "sample" or args.config != DEFAULT_CONFIG_PATH:
+                raise ValueError("--batch-manifest contains all report scopes and input paths")
+            from sprint_agent.portfolio import build_portfolio
+            print(f"Leadership portfolio: {build_portfolio(args.batch_manifest, root, not args.no_charts)}")
         elif args.board_export:
             print(f"Board archive: {import_board(args.board_export, root, not args.no_charts)}")
         elif not args.library:
@@ -633,7 +639,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 run = archived_report(args, folder)
             run = replace(run, output_path=target / run.output_path.name)
         print(f"Report library: {catalogue(root)}")
-        if args.board_export or args.library or args.compare or args.forecast_demo:
+        if args.board_export or args.batch_manifest or args.library or args.compare or args.forecast_demo:
             return 0
         publish_copy(run, args)
     except (OSError, ValueError) as error:

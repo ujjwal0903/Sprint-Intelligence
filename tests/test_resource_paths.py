@@ -10,6 +10,10 @@ def _write_package_resources(root: Path) -> None:
         Path("config") / "teams.example.json",
         Path("data") / "sample" / "issues.json",
         Path("templates") / "report.html",
+        Path("templates") / "comparison.html",
+        Path("templates") / "forecast.html",
+        Path("templates") / "portfolio.html",
+        Path("data") / "sample" / "history.json",
     ):
         resource = root / relative_path
         resource.parent.mkdir(parents=True, exist_ok=True)

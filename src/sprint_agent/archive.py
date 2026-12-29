@@ -67,7 +67,7 @@ def _run_manifest(folder):
             if not (folder / associated).is_file():
                 raise ValueError("Analysis facts have no associated report")
             facts.append(dict(path=path.name, report=associated, scope=value["scope"], sha256=digest))
-        elif path.name in {"issues.json", "teams.json", "history.json", "evidence.json", "request.json"}:
+        elif path.name in {"issues.json", "teams.json", "history.json", "evidence.json", "request.json", "batch.json", "narrative-plan.json"} or path.name.startswith("input-"):
             inputs[path.name] = digest
         elif path.suffix == ".json":
             artifacts[path.name] = digest
@@ -171,7 +171,7 @@ def catalogue(root: Path) -> Path:
                         pass  # A damaged manifest must not hide a readable report.
                 detail = f"{origin} · {stamp:%Y-%m-%d %H:%M:%S} UTC<br>{escape(path.name)} · {parts[0][-8:]}"
             target = cards
-            if path.name in {"comparison.html", "forecast.html"} and folder == private / "runs" and stamp:
+            if path.name in {"comparison.html", "forecast.html", "portfolio.html"} and folder == private / "runs" and stamp:
                 group = (origin, name)
                 target = previous if group in projects else comparisons
                 projects.add(group)
