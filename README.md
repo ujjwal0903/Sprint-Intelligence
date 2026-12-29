@@ -124,7 +124,54 @@ An optional versioned `capture_manifest` in the raw board capture (also carried 
 - `verified` means the supplied independent inventory, scope, pages and relevant field histories reconcile; it is limited to the caller-visible scope and cannot authenticate the collector's assertions. `missing` means a known key or required field is absent. `unverified` means coverage was not established (including a missing manifest, incomplete receipts or insufficient interval). No missing sprint is silently removed from the forecast sample; zero-delivery sprints with verified coverage remain. Legacy comparisons are labeled as supplied-record observations. The separate synthetic planner still works without Jira.
 - Keep raw evidence and manifests private. Do not expand the board allowlist or publish private captures. Run `python -m pytest -q tests/test_coverage.py` for the synthetic paired-omission reproduction, receipt validation and both forecast entry points.
 
-Workflow status-policy unification and shared analysis publication are deferred to 6B and 6C.
+## Phase 6B: shared workflow and timeline
+
+Every consumer uses the same configured workflow semantics. A raw Jira Scrum board (and any canonical configuration with `board_statuses`) defaults to explicit names, case/whitespace normalized but never mapped through generic Scrum aliases. The observed board statuses and, where available, stable status IDs are captured. For legacy Scrum fixtures without explicit mappings we retain the former aliases. Kanban always uses its explicit groups. A config may declare `workflow_policy: {"version": 1, "mode": "explicit"}` or `"legacy_aliases"` for Scrum. An archived history policy cannot silently be reinterpreted using another policy.
+
+A status called Resolved in QA is not completed unless the configured Done group includes it. Archive preview, detail counts, historical delivery, health and comparison/forecast use the same rule. A renamed blocked column can still use the explicitly named Blocked status; when needed the raw capture may include `workflow_overrides.blocked_statuses` containing reviewed names present on the board. Unknown historical status mappings remain visible and withhold reliable board forecasts.
+
+The board adapter checks the backward change chain, groups independent changes at the same instant and rejects ambiguous repeated edits to the same field. It derives historical snapshots via the canonical timeline reader; membership removal/re-entry and post-close reopening are time-bounded. Close includes events at the actual close timestamp. Observed status IDs resolve to captured names, but the historical workflow mapping is not asserted to be the same at all earlier times. Capture-time descriptive attributes are explicitly identified as such. No new Jira API access or dependencies.
+
+## Phase 6C: shared facts and atomic publication
+
+The CLI now loads and normalizes inputs before calling the pure analysis boundary in `analysis.py`. It returns the existing metrics and a versioned facts contract: scope/cutoff, workflow policy, supplied issue keys, scalar metric definitions, units, denominator, availability, reason and evidence references. Zero remains a real count; an empty ratio is unavailable. Snapshot resolution-date proxies and historical transition metrics remain distinct. New report runs retain `facts.json` (one per sprint for board imports), with no wall-clock generation timestamp. Identical inputs and policy yield identical facts. Comparison and forecast JSON are versioned separately; they consume the same capture-local `SprintFacts` rows as detail reports, avoiding repeated historical reconstruction.
+
+The CLI stages private runs under `data/private/.staging` outside catalogue discovery. After all files are rendered and validated, `run.json` records the scope, relative report paths and input/artifact fingerprints before a same-filesystem directory rename into `runs`. Failed stages are cleaned up and never expose a partial run. New runs use their manifest for catalogue entries; earlier archives retain their existing legacy HTML discovery. Run timestamps and HTML generation timestamps are operational metadata, not facts. Keep all private evidence and fact files out of the public demo.
+
+## Phase 7: evidence-backed leadership narratives
+
+Every detail report now includes a small decision panel that separates measured observations from practical next actions. It uses the versioned facts contract and identifies the specific fact IDs supporting each recommendation. Scrum commitment, scope changes and estimates are distinct from Kanban WIP cutoff and cycle-time observations. No claim of root cause, individual productivity, or guaranteed delivery is generated. Limited historical evidence is labeled and mandatory caveats remain visible.
+
+The application runs without any model, credentials, or new dependencies. An external LLM (such as the MCP reporting agent) may optionally choose the most relevant candidates, not invent prose or alter numbers. Generate a report first, then inspect the private `narrative.json` candidates and exact `facts_fingerprint`. Ask the model to return only this JSON, selecting up to three available IDs:
+
+```json
+{"schema_version": 1, "facts_fingerprint": "<copy exact fingerprint>", "selected_ids": ["blockers", "commitment"]}
+```
+
+Re-run the **same** detail request and exact inputs with `--narrative-plan <private-plan.json>`. For example, `python main.py --project ORB --sprint 1403 --narrative-plan data/private/plan.json`. The plan is rejected if its fingerprint differs, an ID is unknown/duplicated, it contains extra text/fields, or it attempts to suppress all available priorities. The report marks externally selected priorities. Numeric statements and actions are deterministic and the model never changes metrics, warnings or forecasts. No automatic model call, publishing or Jira write occurs.
+
+## Phase 8: repeatable leadership portfolio and advanced flow
+
+Run the complete review batch locally with a manifest of explicit reporting scopes:
+
+```powershell
+python main.py --batch-manifest config/portfolio.example.json
+```
+
+The example is synthetic and covers Orbit, Nova and Flow. For private canonical exports, keep a separate manifest in `data/private/`, with each item specifying `source: "jira"`, `id`, `project`, either `sprint` or inclusive UTC `from` and `to`, and local relative or absolute paths `config`, `jira_data` and optional `history_data`. For example:
+
+```json
+{"schema_version": 1, "reports": [
+  {"id": "team-alpha", "source": "jira", "project": "ALPHA", "sprint": "42", "config": "teams.json", "jira_data": "alpha-issues.json", "history_data": "alpha-history.json"},
+  {"id": "team-flow", "source": "jira", "project": "FLOW", "from": "2026-12-01", "to": "2026-12-14", "config": "teams.json", "jira_data": "flow-issues.json"}
+]}
+```
+
+The app stages and fingerprints every input, renders the reports, individual facts and narratives, then publishes one private portfolio with links to evidence and decisions. Any broken input aborts the entire run without hiding older runs. Each row identifies board method, source, scope, capture and cutoff, data quality and separately scoped facts; the view intentionally makes no cross-team story-point sums, rankings or delivery totals. `--no-charts` makes routine batches lightweight. The CLI exits nonzero on failure. CI also builds and installs the wheel into a clean environment, then executes a detail and batch report outside the checkout.
+
+For repeatable automation, use this single command in a local scheduler (Windows Task Scheduler or equivalent) with the working directory set to the repository and its Python environment. Capture fresh read-only MCP evidence separately; this tool does not fetch Jira, schedule external tasks, publish reports or overwrite prior runs. A rerun of old captures is a reproducible historical report, not a fresh status check. Keep private manifests and archives ignored by Git; Pages still uses bundled samples only.
+
+Kanban cumulative flow is an evidence-gated daily-state chart. An independent manifest must verify the selected interval and explicitly attest `inventory.board_membership_stable: true` (all relevant issues remain in the same board scope during their lifetime within the interval). The existing canonical Kanban model does not represent board membership changes. If that cannot be established, or an unmapped day-end status occurs, the CFD is withheld rather than invented. The chart is daily backlog/WIP/Done at the UTC day-end cutoff, not cumulative delivery count: a reopen may reduce Done. Up to 366 daily observations are supported. Existing cycle-time and throughput rules are unchanged.
 
 ## Problem and goals
 

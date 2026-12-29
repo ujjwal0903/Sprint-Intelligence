@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sprint Intelligence — Leadership portfolio</title>
+<style>
+body{margin:0;background:#f2f6fa;color:#172f46;font:15px/1.5 system-ui}header{padding:28px 6%;background:#10253d;color:white}header a{color:#87e7d4}main{max-width:1200px;margin:auto;padding:20px}
+h1{font-size:clamp(25px,4vw,40px);margin:10px 0}h2{margin:0}section{background:white;border:1px solid #dce5ed;border-radius:12px;padding:20px;margin-bottom:16px}a{color:#076c69;font-weight:600}.sub{color:#4d647a}.notice{padding:12px;background:#fff3dc;color:#664508;border-radius:8px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.metric{background:#f1f6fa;padding:10px;border-radius:8px}strong{display:block;font-size:22px}small{display:block;color:#536779}.tag{font-size:12px;text-transform:uppercase;color:#5d4f20}li{margin:8px 0}
+</style></head><body>
+<header><a href="../../../../output/index.html">← Local report library</a><h1>Leadership portfolio</h1><p>{{ data.rows|length }} separately scoped reports · Private offline batch</p></header>
+<main><p class="notice">Different scopes and periods are not directly comparable. No cross-team ranking, combined story points, or totals are calculated. Snapshot status counts are not period throughput. Verify data quality before making commitments.</p>
+{% for row in data.rows %}
+<section><h2>{{ row.project }} · {{ row.name or "Kanban flow" }}</h2>
+<p class="sub">{{ row.scope.source|title }} · {{ row.type|title }}
+{% if row.scope.sprint_id %} · Sprint {{ row.scope.sprint_id }} · {{ row.scope.start or "start unknown" }} to {{ row.scope.end or "end unknown" }}{% else %} · {{ row.scope.start }} to {{ row.scope.end }} UTC{% endif %}
+· Capture {{ row.scope.capture_as_of or "not supplied" }} · Historical cutoff {{ row.scope.cutoff or "unavailable" }}</p>
+<div class="grid">{% for fact in row.metrics %}
+<div class="metric"><small>{{ fact.name|replace("snapshot.","Snapshot · ")|replace("history.","History · ")|replace("_"," ") }}</small>
+<strong>{% if fact.value is none %}Unavailable{% elif fact.unit == "days" %}{{ "%.2f"|format(fact.value) }} d{% else %}{{ fact.value }}{% endif %}</strong><span class="tag">{{ fact.availability }}</span>
+{% if fact.denominator is not none %}<small>Denominator / observations: {{ fact.denominator }}</small>{% endif %}
+{% if fact.reason %}<small>{{ fact.reason }}</small>{% endif %}</div>
+{% endfor %}</div>
+<h3>Recommended follow-up</h3><ul>{% for decision in row.decisions %}<li>{{ decision.observation }} <b>{{ decision.action }}</b> <small>{{ decision.evidence_state }} · {{ decision.evidence_refs|join(", ") }}</small></li>{% else %}<li>No additional priorities established.</li>{% endfor %}</ul>
+{% for caveat in row.caveats %}<p class="notice">{{ caveat }}</p>{% endfor %}
+<p><a href="{{ row.report }}">Open full report ↗</a> · <a href="{{ row.facts }}">View versioned evidence facts</a></p></section>
+{% endfor %}</main></body></html>

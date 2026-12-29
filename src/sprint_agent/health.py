@@ -4,16 +4,17 @@ from datetime import timedelta
 
 from .common_metrics import status_keys
 from .data_processor import status_key
+from .workflow import policy_for
 from .history import ProjectHistory, is_done
 
 
-def lifecycle_evidence(history: ProjectHistory, row, issues, completed):
+def lifecycle_evidence(history: ProjectHistory, row, issues, completed, *, normalize_aliases=True):
     """Only combine lifecycle and snapshot observations for the same membership and status."""
     window = next(w for w in history.sprints if w.id == row["id"])
     cutoff = window.end if window.closed else history.as_of
     states = {}
     reopened, repeated, ages = [], [], {}
-    done = status_keys(completed)
+    done = status_keys(completed, normalize_aliases=normalize_aliases)
     prior = [w for w in history.sprints if w.closed and w.end <= window.start
              and (history.coverage.state != "verified" or
                   history.coverage.for_window(w.start, w.end)[0] == "verified")]
@@ -22,13 +23,13 @@ def lifecycle_evidence(history: ProjectHistory, row, issues, completed):
         if final is None or window.id not in final.sprint_ids:
             continue
         key = issue.key
-        states[key] = status_key(final.status)
+        states[key] = status_key(final.status, normalize_aliases=normalize_aliases)
         if states[key] in done:
             continue
         unfinished = 0
         for previous in prior:
             state = issue.at(previous.end)
-            if state and previous.id in state.sprint_ids and not is_done(state, done, aliases=True):
+            if state and previous.id in state.sprint_ids and not is_done(state, done, aliases=normalize_aliases):
                 unfinished += 1
         if unfinished >= 2:
             repeated.append(key)
@@ -43,17 +44,17 @@ def lifecycle_evidence(history: ProjectHistory, row, issues, completed):
             if at <= window.start:
                 continue
             if window.id in after.sprint_ids:
-                if before is None or window.id not in before.sprint_ids or status_key(before.status) != status_key(after.status):
+                if before is None or window.id not in before.sprint_ids or status_key(before.status, normalize_aliases=normalize_aliases) != status_key(after.status, normalize_aliases=normalize_aliases):
                     since = at
-                if (before and window.id in before.sprint_ids and is_done(before, done, aliases=True)
-                        and not is_done(after, done, aliases=True)):
+                if (before and window.id in before.sprint_ids and is_done(before, done, aliases=normalize_aliases)
+                        and not is_done(after, done, aliases=normalize_aliases)):
                     was_reopened = True
             before = after
         if was_reopened:
             reopened.append(key)
         ages[key] = (cutoff - since) // timedelta(hours=1)
 
-    if states != {i["key"]: status_key(i["status"]) for i in issues}:
+    if states != {i["key"]: status_key(i["status"], normalize_aliases=normalize_aliases) for i in issues}:
         return None
     return dict(closed=window.closed, cutoff=cutoff.isoformat(), end=window.end.isoformat(),
                 elapsed=None if window.closed else 100 * (cutoff-window.start) / (window.end-window.start),
@@ -64,12 +65,14 @@ def lifecycle_evidence(history: ProjectHistory, row, issues, completed):
 
 def assess(issues, team, evidence=None, sprint_state=None):
     """Classify active delivery only when the sprint window and snapshot agree."""
-    done = status_keys(team["completed_statuses"])
-    blocked = status_keys(team["blocked_statuses"])
+    workflow = policy_for(team)
+    normalize_aliases = workflow.aliases
+    done = workflow.keys(team["completed_statuses"])
+    blocked = workflow.keys(team["blocked_statuses"])
     planning = sprint_state == "future"
     closed = bool(evidence and evidence["closed"])
     active = bool(evidence and not closed and not planning)
-    remaining = [i for i in issues if status_key(i["status"]) not in done]
+    remaining = [i for i in issues if status_key(i["status"], normalize_aliases=normalize_aliases) not in done]
     n = len(issues)
     finished = n - len(remaining)
     completion = 100 * finished / n if n else None
@@ -113,7 +116,7 @@ def assess(issues, team, evidence=None, sprint_state=None):
                           else "Unfinished at two or more earlier sprint closes and still open.")
                 flag(title, detail, action, keys)
 
-    blocked_keys = [i["key"] for i in remaining if status_key(i["status"]) in blocked]
+    blocked_keys = [i["key"] for i in remaining if status_key(i["status"], normalize_aliases=normalize_aliases) in blocked]
     if blocked_keys:
         flag("Blocked work", f"{len(blocked_keys)} unresolved blockers.",
              "Identify a dependency owner and next unblock step.", blocked_keys)
@@ -121,7 +124,7 @@ def assess(issues, team, evidence=None, sprint_state=None):
         for statuses, title, action in [
             (blocked, "Blocked for at least 48 hours", "Escalate the dependency."),
             ({"in review", "code review", "review"}, "Review waiting at least 48 hours", "Assign a reviewer.")]:
-            keys = [i["key"] for i in remaining if status_key(i["status"]) in statuses
+            keys = [i["key"] for i in remaining if status_key(i["status"], normalize_aliases=normalize_aliases) in statuses
                     and evidence["ages"][i["key"]] >= 48]
             if keys:
                 flag(title, "Continuous time in this status and sprint.", action, keys, urgent=True)

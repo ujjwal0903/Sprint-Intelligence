@@ -39,7 +39,7 @@ def _is_carryover(issue: Mapping[str, Any]) -> bool:
 def calculate_sprint_metrics(
     issues: Sequence[Mapping[str, Any]],
     completed_statuses: Collection[str] = ("Done",),
-    blocked_statuses: Collection[str] = ("Blocked",),
+    blocked_statuses: Collection[str] = ("Blocked",), *, normalize_aliases: bool = True,
 ) -> dict[str, int | float]:
     """Calculate metrics for one sprint's normalized issues.
 
@@ -48,10 +48,10 @@ def calculate_sprint_metrics(
     Completion percentage is rounded to two decimal places and is zero for an
     empty issue list.
     """
-    completed_status_set = status_keys(completed_statuses)
-    common = calculate_common_metrics(issues, completed_statuses, blocked_statuses)
+    completed_status_set = status_keys(completed_statuses, normalize_aliases=normalize_aliases)
+    common = calculate_common_metrics(issues, completed_statuses, blocked_statuses, normalize_aliases=normalize_aliases)
     completed_issues = [
-        issue for issue in issues if status_key(issue.get("status")) in completed_status_set
+        issue for issue in issues if status_key(issue.get("status"), normalize_aliases=normalize_aliases) in completed_status_set
     ]
     total_issue_count = common["total_issue_count"]
     completed_issue_count = common["completed_issue_count"]

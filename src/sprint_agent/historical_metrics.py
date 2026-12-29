@@ -1,5 +1,6 @@
 """Deterministic calculations from validated lifecycle events, not snapshots."""
 from collections import defaultdict
+from copy import deepcopy
 from datetime import date, datetime, time, timedelta, timezone
 from math import ceil
 from statistics import median
@@ -7,6 +8,7 @@ from typing import Any
 
 from .common_metrics import status_keys
 from .data_processor import status_key
+from .workflow import history_aliases
 from .history import HistoryUnavailable, ProjectHistory, SprintWindow, State, is_done
 
 
@@ -19,7 +21,7 @@ def _known_points(states: list[State]) -> tuple[int | float, int]:
     return sum(values), len(values)
 
 
-def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -> dict[str, Any]:
+def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str], *, normalize_aliases: bool = True) -> dict[str, Any]:
     cutoff = window.end if window.closed else history.as_of
     if cutoff < window.start:
         raise HistoryUnavailable("Selected sprint has not begun in the supplied history.")
@@ -34,7 +36,7 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         if is_planned:
             planned_keys.append(issue.key)
             initial.append(before)
-            initial_done += is_done(before, done, aliases=True)
+            initial_done += is_done(before, done, aliases=normalize_aliases)
         previous = before
         last_done = None
         finished_in_sprint = False
@@ -43,8 +45,8 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
         for at, state in issue.entries:
             if at > cutoff:
                 break
-            now_done = is_done(state, done, aliases=True)
-            if now_done and not is_done(prev_status, done, aliases=True):
+            now_done = is_done(state, done, aliases=normalize_aliases)
+            if now_done and not is_done(prev_status, done, aliases=normalize_aliases):
                 last_done = at
                 finished_in_sprint = _member(state, window.id)
             prev_status = state
@@ -58,15 +60,15 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
             if was_in and now_in and previous.points != state.points:
                 estimate_changes += 1
             deltas[at][0] += int(now_in) - int(was_in)
-            deltas[at][1] += int(now_in and now_done) - int(was_in and is_done(previous, done, aliases=True))
+            deltas[at][1] += int(now_in and now_done) - int(was_in and is_done(previous, done, aliases=normalize_aliases))
             previous = state
         after = issue.at(cutoff)
         if _member(after, window.id):
             final.append(after)
-            if not is_done(after, done, aliases=True):
+            if not is_done(after, done, aliases=normalize_aliases):
                 unfinished_keys.append(issue.key)
             # Exclude items already Done before this sprint unless re-completed within it.
-            if is_done(after, done, aliases=True) and finished_in_sprint and last_done and window.start < last_done <= cutoff:
+            if is_done(after, done, aliases=normalize_aliases) and finished_in_sprint and last_done and window.start < last_done <= cutoff:
                 delivered.append(after)
                 delivered_keys.append(issue.key)
                 planned_delivered += int(is_planned)
@@ -98,14 +100,34 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str]) -
     }
 
 
-def scrum_history(history: ProjectHistory, sprint_id: str | None, completed_statuses: list[str]) -> dict[str, Any]:
+class SprintFacts:
+    """Capture-local cache, with defensive copies for distinct report views."""
+    def __init__(self, history, completed_statuses, *, normalize_aliases=None):
+        self.history = history
+        self.aliases = history_aliases(history, normalize_aliases)
+        self.done = status_keys(completed_statuses, normalize_aliases=self.aliases)
+        self._rows = {}
+
+    def row(self, window):
+        if window not in self.history.sprints:
+            raise ValueError("Sprint window does not belong to the facts capture")
+        if window not in self._rows:
+            self._rows[window] = _sprint_row(self.history, window, self.done,
+                                            normalize_aliases=self.aliases)
+        return deepcopy(self._rows[window])
+
+
+def scrum_history(history: ProjectHistory, sprint_id: str | None, completed_statuses: list[str], *, normalize_aliases: bool | None = None, facts: SprintFacts | None = None) -> dict[str, Any]:
     selected = next((s for s in history.sprints if s.id == sprint_id), None)
     if selected is None:
         raise HistoryUnavailable("Sprint start/end metadata is missing; commitment and burnup are unavailable.")
-    done = status_keys(completed_statuses)
-    active = _sprint_row(history, selected, done)
+    normalize_aliases = history_aliases(history, normalize_aliases)
+    facts = facts or SprintFacts(history, completed_statuses, normalize_aliases=normalize_aliases)
+    if facts.history != history or facts.aliases != normalize_aliases or facts.done != status_keys(completed_statuses, normalize_aliases=normalize_aliases):
+        raise ValueError("Sprint facts scope or workflow policy mismatch")
+    active = facts.row(selected)
     # Closed iterations only, up to the selected iteration; never leak later sprints.
-    velocity = [_sprint_row(history, s, done) for s in history.sprints
+    velocity = [facts.row(s) for s in history.sprints
                 if s.closed and s.start <= selected.start and s.end <= (selected.end if selected.closed else history.as_of)]
     return {"type": "scrum", "selected": active, "velocity": velocity}
 
@@ -173,3 +195,40 @@ def kanban_history(
         "weekly": [{"start": k.isoformat(), "end": min(k + timedelta(days=6), end).isoformat(), "count": v}
                    for k, v in week_counts.items()],
     }
+
+
+def kanban_cumulative_flow(history, start, end, *, completed_statuses, wip_statuses, backlog_statuses):
+    """Day-end state counts, not cumulative delivered-event counts.
+
+    Canonical Kanban histories do not model board membership transitions.
+    Require independently established stable membership and verified scope.
+    """
+    first = datetime.combine(start, time.min, timezone.utc)
+    cutoff = datetime.combine(end + timedelta(days=1), time.min, timezone.utc)
+    coverage, _ = history.coverage.for_window(first, cutoff)
+    if coverage != "verified" or not history.coverage.board_membership_stable:
+        return [], "Cumulative flow withheld: verified interval population and stable board membership are required."
+    if (end - start).days >= 366:
+        return [], "Cumulative flow is limited to 366 daily observations."
+    done, wip, backlog = (status_keys(group, normalize_aliases=False)
+                          for group in (completed_statuses, wip_statuses, backlog_statuses))
+    rows, cursor = [], start
+    while cursor <= end:
+        boundary = datetime.combine(cursor + timedelta(days=1), time.min, timezone.utc)
+        counts = dict(backlog=0, wip=0, done=0)
+        for issue in history.issues:
+            state = issue.at(boundary, inclusive=False)
+            if state is None:
+                continue
+            key = status_key(state.status, normalize_aliases=False)
+            if key in done:
+                counts["done"] += 1
+            elif key in wip:
+                counts["wip"] += 1
+            elif key in backlog:
+                counts["backlog"] += 1
+            else:
+                return [], "Cumulative flow withheld: an issue has an unmapped day-end workflow status."
+        rows.append(dict(date=cursor.isoformat(), cutoff=boundary.isoformat(), **counts))
+        cursor += timedelta(days=1)
+    return rows, None

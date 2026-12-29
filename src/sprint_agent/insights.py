@@ -58,7 +58,7 @@ def generate_insights(
     metrics: Mapping[str, Any],
     data_quality_warnings: Sequence[str] = (),
     issues: Sequence[Mapping[str, Any]] = (),
-    blocked_statuses: Collection[str] = ("Blocked",),
+    blocked_statuses: Collection[str] = ("Blocked",), *, normalize_aliases: bool = True,
 ) -> InsightSummary:
     """Create a concise, deterministic summary using only supplied evidence.
 
@@ -102,8 +102,8 @@ def generate_insights(
         sprint_progress = "Sprint progress is unavailable from the supplied metrics."
 
     blocked_count = _count(metrics, "blocked_issue_count")
-    blocked_set = status_keys(blocked_statuses)
-    blocked_issues = [issue for issue in issues if status_key(issue.get("status")) in blocked_set]
+    blocked_set = status_keys(blocked_statuses, normalize_aliases=normalize_aliases)
+    blocked_issues = [issue for issue in issues if status_key(issue.get("status"), normalize_aliases=normalize_aliases) in blocked_set]
     effective_blocked_count = (
         max(blocked_count, len(blocked_issues))
         if blocked_count is not None

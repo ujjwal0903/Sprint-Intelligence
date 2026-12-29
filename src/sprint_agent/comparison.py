@@ -6,8 +6,9 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from .archive import save
 from .forecast import write_forecast
 from .common_metrics import status_keys
-from .historical_metrics import _sprint_row
+from .historical_metrics import SprintFacts
 from .history import ProjectHistory
+from .workflow import history_aliases
 from .resource_paths import get_resource_root
 
 
@@ -15,14 +16,17 @@ def percent(num, denom):
     return 100 * num / denom if denom else None
 
 
-def comparison_rows(history: ProjectHistory, completed_statuses):
+def comparison_rows(history: ProjectHistory, completed_statuses, *, normalize_aliases=None, facts=None):
     if history.board_type != "scrum":
         raise ValueError("Sprint comparisons require Scrum history")
     windows = sorted((s for s in history.sprints if s.closed), key=lambda s: (s.end, int(s.id)))
-    done = status_keys(completed_statuses)
+    normalize_aliases = history_aliases(history, normalize_aliases)
+    facts = facts or SprintFacts(history, completed_statuses, normalize_aliases=normalize_aliases)
+    if facts.history != history or facts.aliases != normalize_aliases or facts.done != status_keys(completed_statuses, normalize_aliases=normalize_aliases):
+        raise ValueError("Sprint facts scope or workflow policy mismatch")
     rows = []
     for window in windows:
-        r = _sprint_row(history, window, done)
+        r = facts.row(window)
         prior = next((row for row in reversed(rows) if row["end"] <= window.start), None)
         carry = (sorted(set(prior["unfinished_keys"]).intersection(r["planned_keys"]))
                  if prior else None)
@@ -52,8 +56,8 @@ def comparison_rows(history: ProjectHistory, completed_statuses):
     return [{**row, "start": row["start"].isoformat(), "end": row["end"].isoformat()} for row in rows]
 
 
-def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, charts=True, *, board=False):
-    rows = comparison_rows(history, completed_statuses)
+def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, charts=True, *, board=False, normalize_aliases=None, facts=None):
+    rows = comparison_rows(history, completed_statuses, normalize_aliases=normalize_aliases, facts=facts)
     if len(rows) < 2:
         if board:
             write_forecast(folder, history.project_key, rows, history.as_of.isoformat(), charts=charts)
@@ -61,7 +65,7 @@ def write_comparison(folder: Path, history: ProjectHistory, completed_statuses, 
     for row in rows:
         report = folder / f"closed-{row['id']}.html"
         row["report"] = report.name if report.is_file() else None
-    data = dict(project=history.project_key, as_of=history.as_of.isoformat(), rows=rows,
+    data = dict(schema_version=1, definition_version=1, project=history.project_key, as_of=history.as_of.isoformat(), rows=rows,
                 limited=any(row["delivery_coverage"] != "verified" for row in rows))
     root = get_resource_root(__file__, Path(__file__).resolve().parents[2])
     env = Environment(loader=FileSystemLoader(root / "templates"), autoescape=True, undefined=StrictUndefined)

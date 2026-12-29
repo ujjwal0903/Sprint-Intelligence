@@ -185,6 +185,7 @@
     <nav aria-label="Report sections">
       {% if sprint_state %}<a href="../../../../output/index.html">← Report library</a>{% endif %}
       {% if health %}<a href="#health-heading">Health</a>{% endif %}
+      {% if narrative and sprint_state != "future" %}<a href="#decision-heading">Decisions</a>{% endif %}
       {% if executive_sections and sprint_state != "future" %}<a href="#summary-heading">Summary</a>{% endif %}
       <a href="#status-heading">Workload</a>
       <a href="#blockers-heading">Blockers</a>
@@ -238,6 +239,22 @@
       <p class="card kpi-note-panel">{{ point_coverage }}{% if not kanban %}. Story-point totals include only valid estimates.{% endif %}</p>
     </section>
 
+    {% if narrative and sprint_state != "future" %}
+    <section aria-labelledby="decision-heading">
+      <div class="section-heading"><h2 id="decision-heading">Leadership decisions</h2>
+        <p class="section-note">{{ "Externally selected priorities" if narrative.mode == "external_selection" else "Evidence-based priorities" }} · facts are deterministic</p></div>
+      <div class="panel summary-grid">
+        {% for entry in narrative.selected %}
+        <article class="summary-item"><h3>{{ entry.title }}</h3><p>{{ entry.observation }}</p>
+          <p><strong>Next action:</strong> {{ entry.action }}</p>
+          <p>Evidence ({{ entry.evidence_state }}): {{ entry.evidence_refs|join(", ") }}</p>
+        </article>
+        {% else %}<p>No additional priorities are supported by the supplied facts.</p>{% endfor %}
+      </div>
+      {% for caveat in narrative.mandatory_caveats %}<p class="history-note">{{ caveat }}</p>{% endfor %}
+      <p class="section-note">Recommendations are review prompts, not causal conclusions or automated Jira changes.</p>
+    </section>
+    {% endif %}
     {% if executive_sections and sprint_state != "future" %}
     <section aria-labelledby="summary-heading">
       <div class="section-heading">
@@ -420,6 +437,11 @@
         {% endfor %}
       </div>
       <p class="card kpi-note-panel">Historical cutoff: immediately before {{ historical.cutoff }} (exclusive UTC). Throughput counts unique issues Done at cutoff whose final completion entry occurred in the window. Cycle time is elapsed calendar time from first WIP entry to final completion, including rework. Aging is elapsed time from first WIP entry to cutoff for items in WIP. P85 uses nearest rank; {{ historical.missing_starts }} completion(s) lacked a recorded WIP start. Unmapped statuses are not guessed.</p>
+      {% if historical.daily_flow_notice is defined and historical.daily_flow_notice %}
+      <p class="card kpi-note-panel">{{ historical.daily_flow_notice }}</p>
+      {% elif historical.daily_flow is defined and historical.daily_flow %}
+      <p class="card kpi-note-panel">Cumulative flow shows daily state counts immediately before next midnight UTC; Done may decrease after reopening. It is not cumulative delivery throughput.</p>
+      {% endif %}
       <div class="content-grid">
         <div class="panel table-wrap"><h3>Cycle time observations</h3>
           {% if historical.cycle_times %}<table><thead><tr><th>Issue</th><th>Finished (UTC)</th><th>Days</th></tr></thead><tbody>{% for row in historical.cycle_times %}<tr><td>{{ row.key }}</td><td>{{ row.finished_at }}</td><td>{{ "%.2f"|format(row.days) }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty-state">No cycle-time observations.</p>{% endif %}

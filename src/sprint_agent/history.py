@@ -11,6 +11,7 @@ from typing import Any
 
 from .data_processor import normalize_story_points, status_key
 from .coverage import Coverage, assess_manifest
+from .workflow import WorkflowPolicy, policy_for
 
 
 class HistoryUnavailable(ValueError):
@@ -55,6 +56,7 @@ class ProjectHistory:
     issues: tuple[IssueHistory, ...]
     sprints: tuple[SprintWindow, ...]
     coverage: Coverage = Coverage()
+    workflow_policy: WorkflowPolicy | None = None
 
 
 def timestamp(value: Any) -> datetime:
@@ -140,6 +142,11 @@ def _issues(records: Any, board_type: str, as_of: datetime, project_key: str) ->
     return tuple(result)
 
 
+def parse_issue_history(record, board_type, as_of, project_key):
+    """Use the canonical timeline validator for one normalized raw issue."""
+    return _issues([record], board_type, as_of, project_key)[0]
+
+
 def load_history(path: str | Path, project_key: str, board_type: str) -> ProjectHistory:
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(document, dict) or document.get("schema_version") != 1 or not isinstance(document.get("projects"), list):
@@ -192,8 +199,9 @@ def load_history(path: str | Path, project_key: str, board_type: str) -> Project
     if capture_errors:
         coverage = replace(coverage, state="missing" if coverage.state == "missing" else "unverified",
                            reasons=tuple(dict.fromkeys((*coverage.reasons, *capture_errors))))
+    policy = policy_for({"board_type": board_type, "workflow_policy": project["workflow_policy"]}) if "workflow_policy" in project else None
     return ProjectHistory(project_key, board_type, as_of, issues,
-                          tuple(sorted(windows, key=lambda s: (s.start, s.id))), coverage)
+                          tuple(sorted(windows, key=lambda s: (s.start, s.id))), coverage, policy)
 
 
 def check_snapshot_coverage(history: ProjectHistory, issues: list[dict]) -> None:

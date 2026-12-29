@@ -25,6 +25,6 @@ sprint-intelligence = "sprint_agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.data-files]
-"share/sprint-intelligence/config" = ["config/teams.example.json"]
+"share/sprint-intelligence/config" = ["config/teams.example.json", "config/portfolio.example.json"]
 "share/sprint-intelligence/data/sample" = ["data/sample/issues.json", "data/sample/history.json"]
-"share/sprint-intelligence/templates" = ["templates/report.html", "templates/comparison.html", "templates/forecast.html"]
+"share/sprint-intelligence/templates" = ["templates/report.html", "templates/comparison.html", "templates/forecast.html", "templates/portfolio.html"]

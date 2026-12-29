@@ -111,6 +111,8 @@ def generate_report(
     include_charts: bool = False,
     sprint_state: str | None = None,
     health: Mapping[str, Any] | None = None,
+    normalize_aliases: bool | None = None,
+    narrative: Mapping[str, Any] | None = None,
 ) -> Path:
     """Render a local, self-contained HTML report and return its output path.
 
@@ -120,13 +122,14 @@ def generate_report(
     if board_type not in {"scrum", "kanban"}:
         raise ValueError(f"Unsupported board type: {board_type}")
     kanban = board_type == "kanban"
-    completed_status_set = status_keys(completed_statuses, normalize_aliases=not kanban)
-    blocked_status_set = status_keys(blocked_statuses, normalize_aliases=not kanban)
+    aliases = not kanban if normalize_aliases is None else normalize_aliases
+    completed_status_set = status_keys(completed_statuses, normalize_aliases=aliases)
+    blocked_status_set = status_keys(blocked_statuses, normalize_aliases=aliases)
     if executive_summary is None:
         executive_summary = (
             generate_kanban_insights(metrics) if kanban else generate_insights(
                 metrics, data_quality_warnings=data_quality_warnings,
-                issues=issues, blocked_statuses=blocked_statuses,
+                issues=issues, blocked_statuses=blocked_statuses, normalize_aliases=aliases,
             )
         )
 
@@ -195,7 +198,7 @@ def generate_report(
             },
         )
         row["issue_count"] += 1
-        if status_key(issue.get("status"), normalize_aliases=not kanban) in completed_status_set:
+        if status_key(issue.get("status"), normalize_aliases=aliases) in completed_status_set:
             row["completed_count"] += 1
         points = _valid_story_points(issue)
         if points is not None:
@@ -213,7 +216,7 @@ def generate_report(
     blockers = [
         _issue_summary(issue)
         for issue in issues
-        if status_key(issue.get("status"), normalize_aliases=not kanban) in blocked_status_set
+        if status_key(issue.get("status"), normalize_aliases=aliases) in blocked_status_set
     ]
     carryovers = [] if kanban else [
         _issue_summary(issue) for issue in issues if _is_carryover(issue)
@@ -258,7 +261,7 @@ def generate_report(
             "label": "Issue completion",
             "value": (
                 f"{completion_percentage:g}%"
-                if completion_percentage is not None
+                if completion_percentage is not None and total_issue_count
                 else "Unavailable"
             ),
         },
@@ -355,7 +358,7 @@ def generate_report(
         health=health,
         kanban=kanban,
         historical=historical,
-        history_notice=history_notice,
+        history_notice=history_notice, narrative=narrative,
         chart_divs=chart_divs,
         sprint_names=sprint_names,
         project_keys=project_keys,
