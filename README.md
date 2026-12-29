@@ -132,7 +132,11 @@ A status called Resolved in QA is not completed unless the configured Done group
 
 The board adapter checks the backward change chain, groups independent changes at the same instant and rejects ambiguous repeated edits to the same field. It derives historical snapshots via the canonical timeline reader; membership removal/re-entry and post-close reopening are time-bounded. Close includes events at the actual close timestamp. Observed status IDs resolve to captured names, but the historical workflow mapping is not asserted to be the same at all earlier times. Capture-time descriptive attributes are explicitly identified as such. No new Jira API access or dependencies.
 
-Shared analysis publication follows in Phase 6C.
+## Phase 6C: shared facts and atomic publication
+
+The CLI now loads and normalizes inputs before calling the pure analysis boundary in `analysis.py`. It returns the existing metrics and a versioned facts contract: scope/cutoff, workflow policy, supplied issue keys, scalar metric definitions, units, denominator, availability, reason and evidence references. Zero remains a real count; an empty ratio is unavailable. Snapshot resolution-date proxies and historical transition metrics remain distinct. New report runs retain `facts.json` (one per sprint for board imports), with no wall-clock generation timestamp. Identical inputs and policy yield identical facts. Comparison and forecast JSON are versioned separately; they consume the same capture-local `SprintFacts` rows as detail reports, avoiding repeated historical reconstruction.
+
+The CLI stages private runs under `data/private/.staging` outside catalogue discovery. After all files are rendered and validated, `run.json` records the scope, relative report paths and input/artifact fingerprints before a same-filesystem directory rename into `runs`. Failed stages are cleaned up and never expose a partial run. New runs use their manifest for catalogue entries; earlier archives retain their existing legacy HTML discovery. Run timestamps and HTML generation timestamps are operational metadata, not facts. Keep all private evidence and fact files out of the public demo.
 
 ## Problem and goals
 

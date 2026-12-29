@@ -1,5 +1,6 @@
 """Deterministic calculations from validated lifecycle events, not snapshots."""
 from collections import defaultdict
+from copy import deepcopy
 from datetime import date, datetime, time, timedelta, timezone
 from math import ceil
 from statistics import median
@@ -99,15 +100,34 @@ def _sprint_row(history: ProjectHistory, window: SprintWindow, done: set[str], *
     }
 
 
-def scrum_history(history: ProjectHistory, sprint_id: str | None, completed_statuses: list[str], *, normalize_aliases: bool | None = None) -> dict[str, Any]:
+class SprintFacts:
+    """Capture-local cache, with defensive copies for distinct report views."""
+    def __init__(self, history, completed_statuses, *, normalize_aliases=None):
+        self.history = history
+        self.aliases = history_aliases(history, normalize_aliases)
+        self.done = status_keys(completed_statuses, normalize_aliases=self.aliases)
+        self._rows = {}
+
+    def row(self, window):
+        if window not in self.history.sprints:
+            raise ValueError("Sprint window does not belong to the facts capture")
+        if window not in self._rows:
+            self._rows[window] = _sprint_row(self.history, window, self.done,
+                                            normalize_aliases=self.aliases)
+        return deepcopy(self._rows[window])
+
+
+def scrum_history(history: ProjectHistory, sprint_id: str | None, completed_statuses: list[str], *, normalize_aliases: bool | None = None, facts: SprintFacts | None = None) -> dict[str, Any]:
     selected = next((s for s in history.sprints if s.id == sprint_id), None)
     if selected is None:
         raise HistoryUnavailable("Sprint start/end metadata is missing; commitment and burnup are unavailable.")
     normalize_aliases = history_aliases(history, normalize_aliases)
-    done = status_keys(completed_statuses, normalize_aliases=normalize_aliases)
-    active = _sprint_row(history, selected, done, normalize_aliases=normalize_aliases)
+    facts = facts or SprintFacts(history, completed_statuses, normalize_aliases=normalize_aliases)
+    if facts.history != history or facts.aliases != normalize_aliases or facts.done != status_keys(completed_statuses, normalize_aliases=normalize_aliases):
+        raise ValueError("Sprint facts scope or workflow policy mismatch")
+    active = facts.row(selected)
     # Closed iterations only, up to the selected iteration; never leak later sprints.
-    velocity = [_sprint_row(history, s, done, normalize_aliases=normalize_aliases) for s in history.sprints
+    velocity = [facts.row(s) for s in history.sprints
                 if s.closed and s.start <= selected.start and s.end <= (selected.end if selected.closed else history.as_of)]
     return {"type": "scrum", "selected": active, "velocity": velocity}
 

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-from .archive import new_run, save
+from .archive import staged_run, save
 from .history import timestamp, parse_issue_history
 from .coverage import assess_manifest
 from .workflow import WorkflowPolicy
@@ -210,6 +210,7 @@ def import_board(source: Path, root: Path, charts=True):
     from .cli import run_report
     from .comparison import write_comparison
     from .history import load_history
+    from .historical_metrics import SprintFacts
 
     raw = source.read_bytes()
     data = json.loads(raw)
@@ -217,24 +218,26 @@ def import_board(source: Path, root: Path, charts=True):
         teams, rows, history = normalize(data)
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError(f"Malformed board evidence ({exc})") from exc
-    folder = new_run(root)
-    (folder / "evidence.json").write_bytes(raw)
-    save(folder / "teams.json", teams)
-    save(folder / "issues.json", rows)
-    save(folder / "history.json", history)
-    lifecycle = load_history(folder / "history.json", "SCRUM", "scrum")
-    for sprint in data["sprints"]["values"]:
-        sid = sprint["id"]
-        if not any(row["sprint_id"] == sid for row in rows):
-            continue
-        future = sprint["state"] == "future"
-        run = run_report(source="jira", project="SCRUM", sprint=str(sid), config_path=folder / "teams.json",
-                         jira_data=folder / "issues.json", include_charts=charts, use_history=not future,
-                         history_data=None if future else folder / "history.json",
-                         sprint_state=sprint["state"], output_path=folder / f"{sprint['state']}-{sid}.html")
-        if not future:
-            require(run.historical_metrics and run.historical_metrics["selected"]["final_scope"] == run.issue_count,
-                    "Snapshot and lifecycle scope disagree")
-        save(folder / f"health-{sid}.json", run.health)
-    write_comparison(folder, lifecycle, teams["teams"][0]["completed_statuses"], charts, board=True, normalize_aliases=False)
-    return folder
+    with staged_run(root) as (folder, target):
+        (folder / "evidence.json").write_bytes(raw)
+        save(folder / "teams.json", teams)
+        save(folder / "issues.json", rows)
+        save(folder / "history.json", history)
+        lifecycle = load_history(folder / "history.json", "SCRUM", "scrum")
+        facts = SprintFacts(lifecycle, teams["teams"][0]["completed_statuses"], normalize_aliases=False)
+        for sprint in data["sprints"]["values"]:
+            sid = sprint["id"]
+            if not any(row["sprint_id"] == sid for row in rows):
+                continue
+            future = sprint["state"] == "future"
+            run = run_report(source="jira", project="SCRUM", sprint=str(sid), config_path=folder / "teams.json",
+                             jira_data=folder / "issues.json", include_charts=charts, use_history=not future,
+                             history_data=None if future else folder / "history.json",
+                             sprint_state=sprint["state"], period_facts=None if future else facts, output_path=folder / f"{sprint['state']}-{sid}.html")
+            if not future:
+                require(run.historical_metrics and run.historical_metrics["selected"]["final_scope"] == run.issue_count,
+                        "Snapshot and lifecycle scope disagree")
+            save(folder / f"health-{sid}.json", run.health)
+            save(folder / f"facts-{sprint['state']}-{sid}.json", run.facts)
+        write_comparison(folder, lifecycle, teams["teams"][0]["completed_statuses"], charts, board=True, normalize_aliases=False, facts=facts)
+    return target

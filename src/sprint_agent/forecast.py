@@ -8,7 +8,7 @@ from statistics import median
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from .archive import new_run, save
+from .archive import staged_run, save
 from .resource_paths import get_resource_root
 
 MIN_HISTORY = 6
@@ -76,7 +76,7 @@ def forecast(rows, *, synthetic=False):
 
 
 def write_forecast(folder: Path, project, rows, as_of, *, demo=False, charts=True):
-    data = dict(project=project, as_of=as_of, demo=demo, **forecast(rows, synthetic=demo))
+    data = dict(schema_version=1, definition_version=1, project=project, as_of=as_of, demo=demo, **forecast(rows, synthetic=demo))
     root = get_resource_root(__file__, Path(__file__).resolve().parents[2])
     env = Environment(loader=FileSystemLoader(root / "templates"), autoescape=True, undefined=StrictUndefined)
     html = env.get_template("forecast.html").render(
@@ -90,8 +90,7 @@ def write_forecast(folder: Path, project, rows, as_of, *, demo=False, charts=Tru
 
 def forecast_demo(root, charts=True):
     """A standalone scenario that never enters project history or live metrics."""
-    folder = new_run(root)
-    save(folder / "request.json", dict(source="sample", forecast_demo=True))
+
     start = datetime(2026, 1, 5, tzinfo=timezone.utc)
     rows = []
     for i, (issues, points) in enumerate([(6, 18), (9, 25), (8, 21), (7, 19), (10, 28),
@@ -100,4 +99,7 @@ def forecast_demo(root, charts=True):
         rows.append(dict(name=f"Demo sprint {i}", start=start.isoformat(), end=end.isoformat(),
                          duration=336, delivered=issues, points=points, delivered_estimated=issues))
         start = end
-    return write_forecast(folder, "Synthetic demo", rows, start.isoformat(), demo=True, charts=charts)
+    with staged_run(root) as (folder, target):
+        save(folder / "request.json", dict(source="sample", forecast_demo=True))
+        result = write_forecast(folder, "Synthetic demo", rows, start.isoformat(), demo=True, charts=charts)
+    return target / result.name
